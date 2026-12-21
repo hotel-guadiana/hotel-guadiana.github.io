@@ -1,2 +1,3 @@
-# hotel-guadiana.github.io
-Tienda online Sercotel Guadiana
+# Sercotel Guadiana
+
+Tienda online de bonos regalo de Sercotel Guadiana (Ciudad Real).
