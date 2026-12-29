@@ -1,0 +1,409 @@
+/* Gestión de la tienda de bonos de Sercotel Guadiana. Solo para el personal; independiente de Nexus Groups.
+ * Todo pasa por la función tiendaPanel, que comprueba el perfil. Aquí solo se muestra lo que cada uno puede hacer. */
+window.TIENDA_FIREBASE = { apiKey: "AIzaSyCqJsgkASst482SmtLV8x70qajtsay6PGY", authDomain: "gest-grupos-hotel.firebaseapp.com", projectId: "gest-grupos-hotel", storageBucket: "gest-grupos-hotel.firebasestorage.app", messagingSenderId: "323336953379", appId: "1:323336953379:web:cf6288c624520859001b96" };
+(function () {
+  'use strict';
+  const API = 'https://us-central1-gest-grupos-hotel.cloudfunctions.net/tiendaPanel';
+  const $ = id => document.getElementById(id);
+  const state = { data: null, tab: '', sales: null, from: '', to: '', voucher: null };
+  const images = new Map();
+  let stopCamera = () => {};
+
+  function el(tag, props = {}, ...children) {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(props)) {
+      if (v == null || v === false) continue;
+      if (k === 'text') n.textContent = v;
+      else if (k === 'class') n.className = v;
+      else if (k === 'value' || k === 'checked') n[k] = v;
+      else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+      else n.setAttribute(k, v === true ? '' : v);
+    }
+    n.append(...children.flat().filter(c => c != null && c !== false));
+    return n;
+  }
+  const euros = c => (c / 100).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: 'always' }) + ' €';
+  const fecha = d => String(d || '').split('-').reverse().join('/');
+  const hora = iso => new Date(iso).toLocaleString('es-ES', { timeZone: 'Europe/Madrid', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const hoy = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  /** «12,50» → 1250. Devuelve NaN si no es un importe. */
+  const aCentimos = v => {
+    const s = String(v).trim().replace(/\s|€/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.');
+    return /^\d+(\.\d{1,2})?$/.test(s) ? Math.round(Number(s) * 100) : NaN;
+  };
+  const deCentimos = c => (c ? (c / 100).toFixed(2).replace('.', ',').replace(/,00$/, '') : '');
+  const nuevoId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(16).slice(2));
+
+  function notice(message, bad) { $('notice').textContent = message || ''; $('notice').classList.toggle('is-error', !!bad); }
+  async function api(action, data) {
+    const user = firebase.auth().currentUser;
+    if (!user) throw new Error('Inicia sesión de nuevo.');
+    let r;
+    try {
+      r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + await user.getIdToken() }, body: JSON.stringify({ action, ...data }) });
+    } catch (_) { throw new Error('No hay conexión con el servidor de la tienda.'); }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'El servidor de la tienda no responde.');
+    return j;
+  }
+  /** Bloquea el botón mientras trabaja y enseña el error donde toca. */
+  async function busy(button, errorBox, fn) {
+    if (button.disabled) return;
+    button.disabled = true;
+    if (errorBox) errorBox.textContent = '';
+    try { await fn(); } catch (e) { if (errorBox) errorBox.textContent = e.message; else notice(e.message, true); } finally { button.disabled = false; }
+  }
+  const field = (label, input, help) => { input.classList.add('g-field'); return el('label', {}, label, input, help && el('small', { class: 'g-help', text: help })); };
+  const button = (text, onclick, cls = '') => el('button', { type: 'button', class: 'g-button ' + cls, text, onclick });
+  const BADGE = { ACTIVO: 'active', PAGADO: 'active', CANJEADO: 'closed', CADUCADO: 'draft', PENDIENTE: 'draft', DENEGADO: 'closed', ANULADO: 'bad', DEVUELTO: 'bad', DEVUELTO_PARCIAL: 'bad', REVISAR: 'bad' };
+  const NAMES = { ACTIVO: 'Activo', PAGADO: 'Pagado', CANJEADO: 'Canjeado', CADUCADO: 'Caducado', PENDIENTE: 'Sin pagar', DENEGADO: 'Pago denegado', ANULADO: 'Anulado', DEVUELTO: 'Devuelto', DEVUELTO_PARCIAL: 'Devuelto en parte', REVISAR: 'Revisar' };
+  const badge = s => el('span', { class: 'g-badge g-badge-' + (BADGE[s] || 'closed'), text: NAMES[s] || s });
+
+  function thumb(p) {
+    const box = el('div', { class: 't-thumb', text: p.type === 'libre' ? 'Importe libre' : p.priceCents ? euros(p.priceCents) : 'Sin foto' });
+    if (p.imageId) {
+      if (!images.has(p.imageId)) images.set(p.imageId, window.Tienda.foto(p.imageId).catch(() => ''));
+      images.get(p.imageId).then(src => { if (/^data:image\/(webp|jpeg|png);base64,/.test(src)) box.replaceChildren(el('img', { alt: '', src })); });
+    }
+    return box;
+  }
+
+  // ───────────── Canjear ─────────────
+  function viewRedeem(view) {
+    const input = el('input', { type: 'text', class: 't-code', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', placeholder: 'GUA-XXXX-XXXX-XXXX', value: state.voucher ? state.voucher.code : '' });
+    const err = el('p', { class: 't-error', role: 'alert' });
+    const result = el('div', { 'aria-live': 'polite' });
+    const go = el('button', { class: 'g-button g-primary', text: 'Buscar' });
+    const camera = el('div');
+    const search = () => busy(go, err, async () => {
+      result.replaceChildren(); state.voucher = null;
+      if (!input.value.trim()) throw new Error('Escribe o escanea el código del bono.');
+      state.voucher = await api('buscarBono', { code: input.value });
+      input.value = state.voucher.code;
+      result.replaceChildren(voucherCard(state.voucher, v => { state.voucher = v; }));
+    });
+    view.replaceChildren(
+      el('h2', { text: 'Canjear el bono de un cliente' }), el('p', { class: 't-soft', text: 'Descuenta lo que ha gastado. El cliente no ve esta pantalla.' }),
+      el('form', { class: 't-row', onsubmit: e => { e.preventDefault(); search(); } }, el('div', { class: 'grow' }, field('Código del bono', input, 'Escríbelo, usa el lector o escanea el QR con la cámara del móvil.')),
+        el('div', { class: 't-row' }, go, 'BarcodeDetector' in window && navigator.mediaDevices ? button('Usar cámara', () => scan(camera, code => { input.value = code; search(); })) : null)),
+      err, camera, result);
+    if (state.voucher) result.replaceChildren(voucherCard(state.voucher, v => { state.voucher = v; }));
+    const code = decodeURIComponent(location.hash.slice(1));
+    if (code) { history.replaceState(null, '', location.pathname + location.search); input.value = code; search(); } else input.focus();
+  }
+
+  async function scan(box, found) {
+    stopCamera();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      const video = el('video', { class: 't-video', muted: true, playsinline: true });
+      let on = true;
+      stopCamera = () => { on = false; stream.getTracks().forEach(t => t.stop()); box.replaceChildren(); stopCamera = () => {}; };
+      video.srcObject = stream;
+      box.replaceChildren(video, button('Cerrar cámara', () => stopCamera()));
+      await video.play();
+      const detector = new BarcodeDetector({ formats: ['qr_code'] });
+      while (on) {
+        const [hit] = await detector.detect(video).catch(() => []);
+        if (on && hit) { stopCamera(); found(hit.rawValue); return; }
+        await new Promise(r => setTimeout(r, 250));
+      }
+    } catch (_) { stopCamera(); notice('No se puede usar la cámara. Escribe el código.', true); }
+  }
+
+  const MOVES = { canje: 'Canje', deshacer: 'Canje deshecho', caducidad: 'Cambio de caducidad', anulacion: 'Anulado', devolucion: 'Dinero devuelto al cliente' };
+  function voucherCard(v, changed) {
+    const me = state.data.me, box = el('article', { class: 't-voucher' + (v.statusNow === 'ACTIVO' ? '' : ' is-bad') });
+    const err = el('p', { class: 't-error', role: 'alert' });
+    const update = next => { changed(next); state.sales = null; box.replaceWith(voucherCard(next, changed)); };
+    const run = (b, action, data) => busy(b, err, async () => update(await api(action, { code: v.code, ...data })));
+    const single = v.type === 'experiencia';
+    const actions = el('div', { class: 't-row' });
+    if (v.statusNow === 'ACTIVO' && me.canRedeem) {
+      // Una misma petición no descuenta dos veces aunque se repita por un corte de conexión.
+      const request = nuevoId();
+      const amount = el('input', { type: 'text', inputmode: 'decimal', value: single ? '' : deCentimos(v.remainingCents) });
+      const note = el('input', { type: 'text', maxlength: 120, placeholder: 'Reserva, mesa, ticket…' });
+      const use = button(single ? 'Marcar como usado' : 'Descontar del bono', () => {
+        const cents = single ? v.remainingCents : aCentimos(amount.value);
+        if (!single && !(cents > 0)) { err.textContent = 'Escribe un importe, por ejemplo 12,50.'; return; }
+        if (!window.confirm(single ? `¿Marcar «${v.name}» como usado?` : `¿Descontar ${euros(cents)} de este bono?`)) return;
+        run(use, 'canjear', { cents, note: note.value, request });
+      }, 't-ok');
+      actions.append(...[!single && field('Importe usado (€)', amount), field('Nota (opcional)', note), use].filter(Boolean));
+    }
+    const manage = el('div', { class: 't-row' });
+    if (me.canManage && v.status !== 'ANULADO') {
+      const date = el('input', { type: 'date', value: v.expiresOn, min: hoy() });
+      const extend = button('Cambiar caducidad', () => run(extend, 'ampliarCaducidad', { expiresOn: date.value }));
+      manage.append(field('Válido hasta', date), extend);
+      if (v.status === 'ACTIVO') {
+        const cancel = button('Anular bono', () => {
+          const reason = window.prompt('Motivo de la anulación (no devuelve el dinero al cliente):');
+          if (reason !== null) run(cancel, 'anularBono', { reason });
+        }, 't-danger');
+        manage.append(cancel);
+      }
+    }
+    box.append(el('header', {}, el('div', {}, el('h2', { text: v.name }), el('div', { class: 't-soft', text: v.code })), el('div', { class: 't-row' }, v.test && el('span', { class: 'g-badge g-badge-draft', text: 'Bono de prueba' }), badge(v.statusNow))),
+      el('div', {},
+        el('div', {}, el('div', { class: 't-balance', text: single ? (v.remainingCents ? 'Sin usar' : 'Usado') : euros(v.remainingCents) }), el('div', { class: 't-soft', text: (single ? 'Valor ' : 'Saldo, de un total de ') + euros(v.valueCents) + ' · Válido hasta el ' + fecha(v.expiresOn) })),
+        v.includes.length ? el('div', {}, el('h3', { text: 'Incluye' }), el('ul', {}, v.includes.map(x => el('li', { text: '· ' + x })))) : null,
+        el('div', { class: 't-soft', text: `Comprado por ${v.buyerName} (${v.buyerEmail}) el ${hora(v.createdAt)}${v.to ? ' · Para ' + v.to : ''} · Pedido ${v.orderId}` }),
+        v.conditions ? el('div', {}, el('h3', { text: v.acceptedAt ? 'Condiciones aceptadas el ' + hora(v.acceptedAt) : 'Condiciones' }), el('div', { class: 't-soft', style: 'white-space:pre-line', text: v.conditions })) : null,
+        err, actions.childNodes.length ? actions : null,
+        v.moves.length ? el('div', {}, el('h3', { text: 'Movimientos' }), el('ul', { class: 't-moves' }, v.moves.map(m => {
+          const undo = m.type === 'canje' && !m.undone && me.canManage && v.status !== 'ANULADO' ? el('button', { type: 'button', class: 't-table-button', text: 'Deshacer', onclick: () => { if (window.confirm('¿Devolver ' + euros(m.cents) + ' al saldo del bono?')) run(undo, 'deshacerCanje', { request: m.request }); } }) : null;
+          return el('li', {}, el('span', { text: `${MOVES[m.type] || m.type}${m.cents ? ' · ' + euros(m.cents) : ''}${m.undone ? ' (deshecho)' : ''}${m.note ? ' · ' + m.note : ''}` }), el('span', { class: 't-soft' }, `${m.by} · ${hora(m.at)} `, undo));
+        }))) : null,
+        manage.childNodes.length ? el('details', {}, el('summary', { text: 'Más opciones' }), manage) : null));
+    return box;
+  }
+
+  // ───────────── Bonos en venta ─────────────
+  function viewProducts(view) {
+    const { products, me } = state.data;
+    const head = el('div', { class: 't-head' }, el('h2', { text: 'Bonos en venta' }), me.canManage && button('Nuevo bono', () => editProduct({ type: 'experiencia', validityMonths: 12, includes: [], visible: false, stock: null, order: products.length ? Math.min(9999, Math.max(...products.map(p => p.order)) + 10) : 10 }), 'g-primary'));
+    if (!products.length) {
+      const b = button('Empezar con los bonos actuales y algunos ejemplos', () => busy(b, null, async () => { await api('crearEjemplos'); await reload(); notice('Creados los bonos de 10, 25 y 50 € y tres ejemplos ocultos para que los adaptes.'); }), 't-ok');
+      view.replaceChildren(head, el('p', { class: 't-soft', text: 'Todavía no hay ningún bono creado.' }), me.canManage ? b : '');
+      return;
+    }
+    const today = hoy();
+    view.replaceChildren(head, el('div', { class: 't-products' }, products.map(p => {
+      const st = !p.visible ? ['Oculto', 'closed'] : !p.conditions ? ['Faltan condiciones', 'bad'] : p.stock != null && p.sold >= p.stock ? ['Agotado', 'bad'] : (p.saleTo && p.saleTo < today) || (p.expiresOn && p.expiresOn < today) ? ['Venta terminada', 'bad'] : p.saleFrom && p.saleFrom > today ? ['Desde el ' + fecha(p.saleFrom), 'draft'] : ['A la venta', 'active'];
+      return el(me.canManage ? 'button' : 'div', { type: me.canManage ? 'button' : null, class: 't-product', onclick: me.canManage ? () => editProduct(p) : null }, thumb(p),
+        el('div', {}, el('strong', { text: p.name }), el('span', { text: (p.type === 'libre' ? `De ${euros(p.minCents)} a ${euros(p.maxCents)}` : euros(p.priceCents)) + (p.category ? ' · ' + p.category : '') }),
+          el('span', { text: `Vendidos: ${p.sold || 0}${p.stock != null ? ' de ' + p.stock : ''}` }), el('div', {}, el('span', { class: 'g-badge g-badge-' + st[1], text: st[0] }))));
+    })));
+  }
+
+  /** Reduce la foto en el navegador: así cabe en la base de datos y carga rápido. */
+  async function shrink(file) {
+    const img = await createImageBitmap(file).catch(() => { throw new Error('No se puede leer esa foto. Usa JPG, PNG o WebP.'); });
+    for (const [max, q] of [[1000, .8], [1000, .65], [800, .6], [640, .55]]) {
+      const k = Math.min(1, max / Math.max(img.width, img.height));
+      const c = el('canvas', { width: Math.max(1, Math.round(img.width * k)), height: Math.max(1, Math.round(img.height * k)) });
+      const x = c.getContext('2d');
+      x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
+      const data = c.toDataURL('image/jpeg', q);
+      if (data.length <= 260000) return data;
+    }
+    throw new Error('La foto es demasiado compleja. Prueba con otra.');
+  }
+
+  function editProduct(p) {
+    const d = $('dialogo'), sold = p.sold || 0;
+    const inp = (type, value, extra) => el('input', { type, value: value == null ? '' : value, ...extra });
+    const area = (value, rows, max) => el('textarea', { rows, maxlength: max, value: value || '' });
+    const f = {
+      type: el('select', {}, [['experiencia', 'Experiencia (se usa entera)'], ['importe', 'Importe fijo (con saldo)'], ['libre', 'Importe libre (lo elige el cliente)']].map(([v, t]) => el('option', { value: v, text: t }))),
+      name: inp('text', p.name, { maxlength: 80, required: true }), category: inp('text', p.category, { maxlength: 40, list: 't-categorias' }),
+      price: inp('text', deCentimos(p.priceCents), { inputmode: 'decimal' }), min: inp('text', deCentimos(p.minCents), { inputmode: 'decimal' }), max: inp('text', deCentimos(p.maxCents), { inputmode: 'decimal' }),
+      short: inp('text', p.short, { maxlength: 160 }), description: area(p.description, 4, 2000), includes: area((p.includes || []).join('\n'), 4, 1500), conditions: area(p.conditions, 6, 2000),
+      mode: el('select', {}, el('option', { value: 'meses', text: 'Meses desde la compra' }), el('option', { value: 'fecha', text: 'Una fecha fija' })),
+      months: inp('number', p.validityMonths || 12, { min: 1, max: 60 }), expires: inp('date', p.expiresOn),
+      stock: inp('number', p.stock, { min: sold, step: 1, placeholder: 'Sin límite' }), from: inp('date', p.saleFrom), to: inp('date', p.saleTo), order: inp('number', p.order == null ? 100 : p.order, { min: 0, max: 9999 }),
+      visible: el('input', { type: 'checkbox', checked: p.visible === true })
+    };
+    f.type.value = p.type; f.mode.value = p.expiresOn ? 'fecha' : 'meses';
+    let photo = null, removed = false;
+    const file = inp('file', null, { accept: 'image/jpeg,image/png,image/webp' });
+    const preview = el('div');
+    const showPhoto = () => preview.replaceChildren(photo ? el('div', { class: 't-thumb' }, el('img', { alt: '', src: photo })) : removed || !p.imageId ? el('div', { class: 't-thumb', text: 'Sin foto' }) : thumb(p));
+    const err = el('p', { class: 't-error', role: 'alert' });
+    file.addEventListener('change', async () => { if (!file.files[0]) return; err.textContent = ''; try { photo = await shrink(file.files[0]); removed = false; showPhoto(); } catch (e) { err.textContent = e.message; } });
+    const priceF = field('Precio (€)', f.price), minF = field('Importe mínimo (€)', f.min), maxF = field('Importe máximo (€)', f.max), monthsF = field('Meses', f.months), expiresF = field('Caduca el', f.expires);
+    const sync = () => { const libre = f.type.value === 'libre'; priceF.hidden = libre; minF.hidden = maxF.hidden = !libre; monthsF.hidden = f.mode.value !== 'meses'; expiresF.hidden = f.mode.value !== 'fecha'; };
+    f.type.addEventListener('change', sync); f.mode.addEventListener('change', sync);
+    const save = el('button', { class: 'g-button t-ok', text: 'Guardar' });
+    const submit = () => busy(save, err, async () => {
+      const type = f.type.value, money = (input, label) => { const c = aCentimos(input.value); if (!Number.isFinite(c)) throw new Error(`${label}: escribe un importe, por ejemplo 45 o 45,50.`); return c; };
+      const product = {
+        id: p.id, type, name: f.name.value, category: f.category.value, short: f.short.value, description: f.description.value,
+        includes: f.includes.value.split('\n'), conditions: f.conditions.value,
+        priceCents: type === 'libre' ? 0 : money(f.price, 'Precio'), minCents: type === 'libre' ? money(f.min, 'Importe mínimo') : 0, maxCents: type === 'libre' ? money(f.max, 'Importe máximo') : 0,
+        validityMonths: f.mode.value === 'meses' ? Number(f.months.value) : 0, expiresOn: f.mode.value === 'fecha' ? f.expires.value : '',
+        stock: f.stock.value === '' ? null : Number(f.stock.value), saleFrom: f.from.value, saleTo: f.to.value, order: Number(f.order.value), visible: f.visible.checked, imageId: removed ? '' : p.imageId || ''
+      };
+      if (f.mode.value === 'fecha' && !f.expires.value) throw new Error('Elige la fecha de caducidad.');
+      if (photo) product.imageId = (await api('subirImagen', { data: photo })).imageId;
+      await api('guardarProducto', { product });
+      d.close(); await reload(); notice(`Guardado: ${product.name}.`);
+    });
+    const remove = p.id && !sold ? button('Borrar', () => { if (window.confirm(`¿Borrar «${p.name}»? No se puede deshacer.`)) busy(remove, err, async () => { await api('borrarProducto', { id: p.id }); d.close(); await reload(); notice('Bono borrado.'); }); }, 't-danger') : null;
+    d.replaceChildren(el('form', { novalidate: true, onsubmit: e => { e.preventDefault(); submit(); } },
+      el('h2', { id: 'dialogo-t', text: p.id ? 'Editar bono' : 'Nuevo bono' }),
+      el('div', { class: 't-grid' }, field('Nombre', f.name), field('Tipo', f.type), field('Categoría', f.category, 'Agrupa los bonos en la tienda.'), priceF, minF, maxF),
+      el('datalist', { id: 't-categorias' }, [...new Set(state.data.products.map(x => x.category).filter(Boolean))].map(c => el('option', { value: c }))),
+      el('div', { class: 't-photo' }, preview, el('div', {}, field('Foto', file, 'Mejor apaisada. Se reduce sola.'), p.imageId ? el('button', { type: 'button', class: 't-table-button', text: 'Quitar la foto', onclick: () => { photo = null; removed = true; file.value = ''; showPhoto(); } }) : null)),
+      field('Frase corta', f.short), field('Descripción', f.description), field('Qué incluye', f.includes, 'Una cosa por línea.'), field('Condiciones de este bono (obligatorias)', f.conditions, 'El cliente tiene que leerlas y aceptarlas para pagar, y quedan guardadas en su bono. Pon aquí todo: reserva previa, días no válidos, caducidad, cambios y devoluciones.'),
+      el('div', { class: 't-grid' }, field('Caducidad', f.mode), monthsF, expiresF, field('Unidades a la venta', f.stock, sold ? `Ya vendidas: ${sold}` : 'Vacío = sin límite')),
+      el('div', { class: 't-grid' }, field('Vender desde', f.from, 'Opcional'), field('Vender hasta', f.to, 'Opcional'), field('Orden', f.order, 'Los números bajos salen primero.')),
+      el('label', { class: 't-check' }, f.visible, 'Visible en la tienda'),
+      sold ? el('p', { class: 't-soft', text: 'Los cambios valen para las ventas nuevas. Los bonos ya vendidos conservan su precio, contenido, caducidad y las condiciones que aceptó el cliente.' }) : null,
+      err, el('div', { class: 't-actions' }, el('div', {}, remove), el('div', {}, button('Cancelar', () => d.close()), save))));
+    sync(); showPhoto(); d.showModal(); d.scrollTop = 0;
+  }
+
+  // ───────────── Ventas ─────────────
+  function viewSales(view) {
+    if (!state.from) { state.to = hoy(); state.from = state.to.slice(0, 8) + '01'; }
+    const from = el('input', { type: 'date', value: state.from }), to = el('input', { type: 'date', value: state.to });
+    const out = el('div'), err = el('p', { class: 't-error', role: 'alert' }), go = el('button', { class: 'g-button g-primary', text: 'Consultar' });
+    const load = () => busy(go, err, async () => {
+      out.replaceChildren(el('p', { class: 't-soft', text: 'Cargando ventas…' }));
+      try { state.sales = await api('ventas', { from: from.value, to: to.value }); state.from = from.value; state.to = to.value; renderSales(out); } catch (e) { out.replaceChildren(); throw e; }
+    });
+    view.replaceChildren(el('form', { class: 't-row', onsubmit: e => { e.preventDefault(); load(); } }, field('Desde', from), field('Hasta', to), go), err, out);
+    if (state.sales) renderSales(out); else load();
+  }
+  function summary(sales) {
+    const paid = sales.orders.filter(o => ['PAGADO', 'DEVUELTO', 'DEVUELTO_PARCIAL'].includes(o.status) && o.env === 'production');
+    const real = sales.vouchers.filter(v => !v.test);
+    const sum = (list, fn) => list.reduce((s, x) => s + fn(x), 0);
+    return {
+      net: sum(paid, o => o.totalCents - (o.refundedCents || 0)), count: real.filter(v => v.status !== 'ANULADO').length,
+      used: sum(real.filter(v => v.status !== 'ANULADO'), v => v.valueCents - v.remainingCents), pending: sum(real.filter(v => v.statusNow === 'ACTIVO'), v => v.remainingCents),
+      expired: sum(real.filter(v => v.statusNow === 'CADUCADO'), v => v.remainingCents)
+    };
+  }
+  function csv(sales) {
+    const q = v => { let s = String(v == null ? '' : v); if (/^[=+\-@\t]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
+    const n = c => (c / 100).toFixed(2).replace('.', ',');
+    const rows = [['Fecha', 'Pedido', 'Código', 'Bono', 'Estado', 'Valor', 'Usado', 'Saldo', 'Caduca', 'Comprador', 'Email', 'Para', 'Prueba']]
+      .concat(sales.vouchers.map(v => [hora(v.createdAt), v.orderId, v.code, v.name, NAMES[v.statusNow], n(v.valueCents), n(v.valueCents - v.remainingCents), n(v.remainingCents), fecha(v.expiresOn), v.buyerName, v.buyerEmail, v.to, v.test ? 'Sí' : '']));
+    const url = URL.createObjectURL(new Blob(['\ufeff' + rows.map(r => r.map(q).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+    el('a', { href: url, download: `bonos-guadiana_${state.from}_${state.to}.csv` }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  function renderSales(out) {
+    const s = state.sales, t = summary(s), byCode = new Map(s.vouchers.map(v => [v.code, v]));
+    const search = el('input', { type: 'search', placeholder: 'Nombre, email, pedido o código' }), unpaid = el('input', { type: 'checkbox' }), body = el('tbody');
+    const draw = () => {
+      const q = search.value.trim().toLowerCase();
+      const rows = s.orders.filter(o => (unpaid.checked || !['PENDIENTE', 'DENEGADO'].includes(o.status)) && (!q || [o.orderId, o.name, o.email, ...o.vouchers, ...o.lines.map(l => l.gift.to)].join(' ').toLowerCase().includes(q)));
+      body.replaceChildren(...(rows.length ? rows.map(o => el('tr', {}, el('td', {}, hora(o.createdAt), el('div', { class: 't-soft', text: o.orderId })),
+        el('td', {}, o.name, el('div', { class: 't-soft', text: o.email })),
+        el('td', {}, o.vouchers.length ? o.vouchers.map(c => { const v = byCode.get(c); return el('div', {}, el('button', { type: 'button', class: 't-table-button', text: c, onclick: () => openVoucher(c) }), ' ', v ? el('span', { class: 't-soft', text: `${v.name} · ${NAMES[v.statusNow]}` }) : ''); }) : el('span', { class: 't-soft', text: o.lines.map(l => `${l.qty} × ${l.name}`).join(', ') }), o.review ? el('div', { class: 't-error', text: o.review }) : null),
+        el('td', {}, el('strong', { text: euros(o.totalCents) }), o.refundedCents ? el('div', { class: 't-soft', text: 'Devuelto ' + euros(o.refundedCents) }) : null),
+        el('td', {}, badge(o.status), o.env !== 'production' ? el('div', { class: 't-soft', text: 'Prueba' }) : null, o.status === 'PAGADO' && o.emailStatus === 'ERROR' ? el('div', { class: 't-error', text: 'Correo no enviado' }) : null),
+        el('td', {}, state.data.emailReady && state.data.me.canRedeem && o.status === 'PAGADO' ? resend(o) : null, state.data.me.canManage && ['PAGADO', 'DEVUELTO_PARCIAL', 'REVISAR'].includes(o.status) ? refunded(o) : null))) : [el('tr', {}, el('td', { colspan: 6, class: 't-soft', text: 'No hay ventas con estos filtros.' }))]));
+    };
+    const metric = (k, v) => el('div', {}, el('dt', { text: k }), el('dd', { text: v }));
+    out.replaceChildren(el('dl', { class: 'g-metrics', style: 'margin:18px 0' }, metric('Ventas netas', euros(t.net)), metric('Bonos vendidos', t.count), metric('Usado', euros(t.used)), metric('Pendiente de usar', euros(t.pending))),
+      t.expired ? el('p', { class: 't-soft', text: `Saldo caducado sin usar: ${euros(t.expired)}.` }) : '', s.truncated ? el('p', { class: 't-error', text: 'Hay más de 500 registros: elige menos días para ver los totales completos.' }) : '',
+      el('div', { class: 't-row', style: 'margin-bottom:12px' }, el('div', { class: 'grow' }, field('Buscar', search)), el('label', { class: 't-check', style: 'min-height:40px' }, unpaid, 'Ver también las no pagadas'), button('Descargar para Excel', () => csv(s))),
+      el('div', { class: 'g-table-wrap' }, el('table', { class: 'g-table' }, el('thead', {}, el('tr', {}, ['Fecha', 'Comprador', 'Bonos', 'Importe', 'Estado', ''].map(x => el('th', { text: x })))), body)));
+    search.addEventListener('input', draw); unpaid.addEventListener('change', draw); draw();
+  }
+  /** Solo anota la devolución: el dinero se devuelve antes en el portal del banco, que no avisa a la tienda. */
+  function refunded(o) {
+    const b = el('button', { type: 'button', class: 't-table-button t-danger', text: 'Marcar como devuelto', onclick: () => {
+      if (!window.confirm(`¿Ya has devuelto ${euros(o.totalCents)} en el portal del banco?\n\nEsto anula los bonos del pedido ${o.orderId}. No devuelve el dinero.`)) return;
+      busy(b, null, async () => {
+        const r = await api('registrarDevolucion', { orderId: o.orderId });
+        state.sales = null; state.voucher = null; show('ventas');
+        notice(`Pedido ${o.orderId} marcado como devuelto y bonos anulados.` + (r.used ? ' Atención: algún bono ya se había usado.' : ''), r.used);
+      });
+    } });
+    return b;
+  }
+  function resend(o) {
+    const b = el('button', { type: 'button', class: 't-table-button', text: 'Reenviar correo', onclick: () => { if (window.confirm('¿Enviar otra vez los bonos a ' + o.email + '?')) busy(b, null, async () => { await api('reenviarBono', { orderId: o.orderId }); notice('Bonos enviados a ' + o.email + '.'); }); } });
+    return b;
+  }
+  async function openVoucher(code) {
+    try { state.voucher = await api('buscarBono', { code }); show('canjear'); window.scrollTo({ top: 0 }); } catch (e) { notice(e.message, true); }
+  }
+
+  // ───────────── Personal ─────────────
+  const ROLES = { recepcion: 'Recepción: solo canjear bonos', gestion: 'Gestión: acceso completo' };
+  const passwordMail = email => firebase.auth().sendPasswordResetEmail(email);
+  function viewStaff(view) {
+    const err = el('p', { class: 't-error', role: 'alert' }), list = el('div');
+    const name = el('input', { type: 'text', maxlength: 60 }), email = el('input', { type: 'email', maxlength: 120, autocomplete: 'off' });
+    const role = el('select', {}, Object.entries(ROLES).map(([v, t]) => el('option', { value: v, text: t })));
+    const add = el('button', { class: 'g-button g-primary', text: 'Dar acceso' });
+    const load = async () => {
+      const { staff } = await api('personal');
+      list.replaceChildren(...(staff.length ? staff.map(p => {
+        const change = (text, patch, ask) => { const b = el('button', { type: 'button', class: 't-table-button', text, onclick: () => { if (window.confirm(ask)) busy(b, err, async () => { await api('guardarPersona', { ...p, ...patch }); await load(); }); } }); return b; };
+        const mail = el('button', { type: 'button', class: 't-table-button', text: 'Enviar correo de contraseña', onclick: () => busy(mail, err, async () => { await passwordMail(p.email); notice('Correo enviado a ' + p.email + '.'); }) });
+        const other = p.role === 'gestion' ? 'recepcion' : 'gestion';
+        return el('div', { class: 't-person' }, el('div', {}, el('strong', { text: p.name }), el('div', { class: 't-soft', text: `${p.email} · ${ROLES[p.role]}` })),
+          el('div', { class: 't-row' }, el('span', { class: 'g-badge g-badge-' + (p.active ? 'active' : 'closed'), text: p.active ? 'Con acceso' : 'Sin acceso' }), p.active && mail,
+            p.active && change(other === 'gestion' ? 'Pasar a gestión' : 'Pasar a recepción', { role: other }, `¿Cambiar el perfil de ${p.name} a «${ROLES[other]}»?`),
+            change(p.active ? 'Quitar acceso' : 'Devolver acceso', { active: !p.active }, p.active ? `¿Quitar el acceso a ${p.name}?` : `¿Devolver el acceso a ${p.name}?`)));
+      }) : [el('p', { class: 't-soft', text: 'Todavía no has dado acceso a nadie más.' })]));
+    };
+    view.replaceChildren(el('h2', { text: 'Personal con acceso' }), el('p', { class: 't-soft', text: 'Estas cuentas solo sirven para la tienda: no abren Nexus Groups. Cada persona elige su contraseña desde el correo que recibe.' }),
+      el('form', { class: 't-grid', novalidate: true, onsubmit: e => { e.preventDefault(); busy(add, err, async () => {
+        const r = await api('guardarPersona', { name: name.value, email: email.value, role: role.value, active: true });
+        await load();
+        await passwordMail(r.email).catch(() => { throw new Error('Acceso creado, pero no se pudo enviar el correo. Pulsa «Enviar correo de contraseña».'); });
+        notice(`Acceso creado. ${r.email} recibirá un correo para elegir su contraseña.`); name.value = email.value = '';
+      }); } }, field('Nombre', name, 'Una persona, o «Recepción» si comparten cuenta.'), field('Correo', email), field('Perfil', role), el('div', {}, add)), err, list);
+    load().catch(e => { err.textContent = e.message; });
+  }
+
+  // ───────────── Ajustes ─────────────
+  function viewSettings(view) {
+    const s = state.data.settings, a = (v, rows) => el('textarea', { rows, value: v || '' });
+    const f = { open: el('input', { type: 'checkbox', checked: s.open === true }), title: el('input', { type: 'text', maxlength: 80, value: s.title }), intro: a(s.intro, 2), refunds: a(s.refunds, 3), privacy: a(s.privacy, 3),
+      contactEmail: el('input', { type: 'email', value: s.contactEmail }), contactPhone: el('input', { type: 'text', value: s.contactPhone }), notify: el('input', { type: 'text', value: s.notifyEmails.join(', ') }) };
+    const err = el('p', { class: 't-error', role: 'alert' }), save = el('button', { class: 'g-button t-ok', text: 'Guardar ajustes' });
+    const real = state.data.env === 'production';
+    view.replaceChildren(el('form', { style: 'display:grid;gap:16px;max-width:760px', novalidate: true, onsubmit: e => { e.preventDefault();
+      if (real && f.open.checked && !s.open && !window.confirm('La tienda empezará a cobrar de verdad a los clientes. ¿Abrirla?')) return;
+      busy(save, err, async () => {
+        await api('guardarAjustes', { settings: { open: f.open.checked, title: f.title.value, intro: f.intro.value, refunds: f.refunds.value, privacy: f.privacy.value, contactEmail: f.contactEmail.value, contactPhone: f.contactPhone.value, notifyEmails: f.notify.value.split(/[,;\s]+/) } });
+        await reload(); notice('Ajustes guardados.');
+      }); } },
+      el('div', {}, el('label', { class: 't-check' }, f.open, 'Tienda abierta al público'), el('small', { class: 'g-help', text: real ? 'Con esto marcado se cobra de verdad en el TPV de Guadiana.' : 'La tienda está en modo de pruebas: aunque la marques, solo pueden comprar los correos de prueba' + (state.data.testEmails.length ? ' (' + state.data.testEmails.join(', ') + ').' : '.') })),
+      field('Título', f.title), field('Texto de bienvenida', f.intro), field('Devoluciones', f.refunds, 'Información general. Las condiciones que acepta el cliente se escriben en cada bono.'), field('Datos personales', f.privacy),
+      el('div', { class: 't-grid' }, field('Correo de contacto', f.contactEmail), field('Teléfono', f.contactPhone)), field('Avisar de cada venta a', f.notify, state.data.emailReady ? 'Hasta 5 correos, separados por comas.' : 'El envío de correos todavía no está configurado en el servidor.'), err, el('div', {}, save)));
+  }
+
+  // ───────────── General ─────────────
+  const TABS = [['canjear', 'Canjear', viewRedeem], ['bonos', 'Bonos en venta', viewProducts], ['ventas', 'Ventas', viewSales], ['personal', 'Personal', viewStaff], ['ajustes', 'Ajustes', viewSettings]];
+  function show(tab) {
+    stopCamera(); state.tab = tab;
+    const allowed = TABS.filter(([k]) => k === 'canjear' || state.data.me.canManage);
+    $('tabs').replaceChildren(...allowed.map(([k, label]) => el('button', { type: 'button', 'aria-pressed': String(k === tab), text: label, onclick: () => { notice(''); show(k); } })));
+    allowed.find(([k]) => k === tab)[2]($('view'));
+  }
+  async function reload() {
+    state.data = await api('inicio');
+    $('quien').textContent = state.data.me.name; $('salir').hidden = false;
+    $('estado').textContent = 'Sercotel Guadiana · ' + (state.data.env !== 'production' ? 'Modo de pruebas, no cobra' : state.data.settings.open ? 'Abierta al público' : 'Cerrada al público');
+    show(state.tab || (state.data.me.canManage && !location.hash ? 'bonos' : 'canjear'));
+  }
+  function login(message) {
+    stopCamera(); Object.assign(state, { data: null, tab: '', sales: null, voucher: null });
+    $('tabs').replaceChildren(); $('quien').textContent = ''; $('salir').hidden = true; $('estado').textContent = 'Sercotel Guadiana';
+    const email = el('input', { type: 'email', autocomplete: 'username', required: true }), pass = el('input', { type: 'password', autocomplete: 'current-password', required: true });
+    const err = el('p', { class: 't-error', role: 'alert', text: message || '' }), go = el('button', { class: 'g-button g-primary', text: 'Entrar' });
+    const forgot = el('button', { type: 'button', class: 't-table-button', text: 'No recuerdo mi contraseña', onclick: () => busy(forgot, err, async () => {
+      if (!email.value.trim()) throw new Error('Escribe primero tu correo.');
+      await firebase.auth().sendPasswordResetEmail(email.value.trim()).catch(e => { if (e.code !== 'auth/user-not-found') throw new Error('No se pudo enviar el correo. Revisa la dirección.'); });
+      notice('Si ese correo tiene acceso, recibirá un mensaje para elegir una contraseña nueva.');
+    }) });
+    $('view').replaceChildren(el('form', { class: 't-login', onsubmit: e => { e.preventDefault(); busy(go, err, async () => {
+      try { await firebase.auth().signInWithEmailAndPassword(email.value.trim(), pass.value); notice(''); }
+      catch (x) { throw new Error(x.code === 'auth/too-many-requests' ? 'Demasiados intentos. Espera unos minutos.' : x.code === 'auth/network-request-failed' ? 'No hay conexión.' : 'El correo o la contraseña no son correctos.'); }
+    }); } }, el('h2', { text: 'Entrar' }), field('Correo', email), field('Contraseña', pass), err, go, forgot));
+  }
+  async function start() {
+    try { await reload(); } catch (e) {
+      $('salir').hidden = false;
+      $('view').replaceChildren(el('p', { class: 't-error', text: e.message }), button('Volver a intentarlo', start));
+    }
+  }
+  firebase.initializeApp(window.TIENDA_FIREBASE);
+  const auth = firebase.auth();
+  auth.languageCode = 'es';
+  $('salir').addEventListener('click', () => auth.signOut());
+  // La sesión dura hasta cerrar el navegador: los ordenadores de recepción se comparten.
+  auth.setPersistence(firebase.auth.Auth.Persistence.SESSION).catch(() => {}).then(() => auth.onAuthStateChanged(user => { if (user) start(); else login(); }));
+})();

@@ -5,14 +5,14 @@
   var KEY = 'guadiana-carrito-1';
   /* Con ?privada se activa el botón aunque la tienda esté cerrada; el servidor solo acepta los correos autorizados. */
   var PRIVADA = new URLSearchParams(location.search).has('privada');
-  var shop = null, cart = [], buyer = { name: '', email: '' };
+  var shop = null, cart = [], buyer = { name: '', email: '' }, accepted = {};
   try { cart = JSON.parse(localStorage.getItem(KEY)) || []; } catch (_) {}
   if (!Array.isArray(cart)) cart = [];
 
   function save() { try { localStorage.setItem(KEY, JSON.stringify(cart)); } catch (_) {} badge(); }
   function badge() { $('carrito-n').textContent = cart.reduce(function (s, l) { return s + l.qty; }, 0); }
   function find(id) { return shop && shop.products.find(function (p) { return p.id === id; }); }
-  function onSale(p) { var d = T.hoy(); return !p.soldOut && (!p.saleFrom || p.saleFrom <= d) && (!p.saleTo || p.saleTo >= d) && (!p.expiresOn || p.expiresOn >= d); }
+  function onSale(p) { var d = T.hoy(); return !p.soldOut && !!p.conditions && (!p.saleFrom || p.saleFrom <= d) && (!p.saleTo || p.saleTo >= d) && (!p.expiresOn || p.expiresOn >= d); }
   function unit(l) { var p = find(l.id); return !p ? 0 : p.type === 'libre' ? l.amountCents : p.priceCents; }
   function priceText(p) { return p.type === 'libre' ? 'Desde ' + euros(p.minCents) : euros(p.priceCents); }
   function valid(p) { return p.expiresOn ? 'Válido hasta el ' + T.fecha(p.expiresOn) : 'Válido ' + (p.validityMonths === 1 ? '1 mes' : p.validityMonths + ' meses') + ' desde la compra'; }
@@ -63,7 +63,7 @@
     box.replaceChildren.apply(box, groups.map(function (g) {
       return el('section', { class: 'group' }, (g.name || groups.length > 1) && el('h2', { text: g.name || 'Otros bonos' }), el('ul', { class: 'cards' }, g.items.map(card)));
     }));
-    var legal = [['Condiciones de compra', shop.settings.conditions], ['Devoluciones', shop.settings.refunds],
+    var legal = [['Devoluciones', shop.settings.refunds],
       ['Pago seguro', 'El pago se realiza en la pasarela segura de Redsys. El hotel no recibe ni guarda los datos de tu tarjeta.'], ['Datos personales', shop.settings.privacy]];
     $('condiciones').replaceChildren.apply($('condiciones'), legal.filter(function (x) { return x[1]; }).map(function (x) {
       return el('div', {}, el('h2', { text: x[0] }), el('p', { class: 'pre', text: x[1] }));
@@ -99,7 +99,7 @@
       p.description ? el('p', { class: 'pre', text: p.description }) : p.short && el('p', { text: p.short }),
       p.includes.length > 0 && el('div', {}, el('h3', { text: 'Incluye' }), el('ul', { class: 'ticks' }, p.includes.map(function (x) { return el('li', { text: x }); }))),
       el('p', { class: 'muted', text: valid(p) }), form,
-      p.conditions && el('details', {}, el('summary', { text: 'Condiciones de este bono' }), el('p', { class: 'pre muted', text: p.conditions }))));
+      p.conditions && el('div', {}, el('h3', { text: 'Condiciones de este bono' }), el('p', { class: 'pre muted', text: p.conditions }))));
     d.showModal(); d.scrollTop = 0;
   }
 
@@ -124,20 +124,25 @@
 
     var name = el('input', { type: 'text', maxlength: 60, minlength: 2, autocomplete: 'name', required: true, value: buyer.name, oninput: function () { buyer.name = name.value; } });
     var email = el('input', { type: 'email', maxlength: 120, autocomplete: 'email', required: true, value: buyer.email, oninput: function () { buyer.email = email.value; } });
-    var accept = el('input', { type: 'checkbox', required: true });
+    /* Cada bono lleva sus condiciones: se leen aquí y se aceptan una a una. */
+    var terms = cart.map(function (l) { return find(l.id); }).filter(function (p, i, all) { return all.indexOf(p) === i; }).map(function (p) {
+      var box = el('input', { type: 'checkbox', required: true, checked: accepted[p.id] === p.conditionsId, onchange: function () { accepted[p.id] = box.checked ? p.conditionsId : ''; } });
+      return el('section', { class: 'terms' }, el('h3', { text: 'Condiciones de «' + p.name + '»' }), el('p', { class: 'pre', tabindex: 0, text: p.conditions + '\n' + valid(p) + '.' }),
+        el('label', { class: 'check' }, box, el('span', { text: 'He leído y acepto las condiciones de este bono.' })));
+    });
     var err = el('p', { class: 'err', role: 'alert' });
     var closed = !shop.open && !shop.test && !PRIVADA;
     var pay = el('button', { class: 'primary', text: closed ? 'La tienda abrirá pronto' : 'Pagar ' + euros(total) + ' con tarjeta', disabled: closed });
     body.append(el('form', { onsubmit: function (e) {
       e.preventDefault(); err.textContent = ''; pay.disabled = true;
       var label = pay.textContent; pay.textContent = 'Conectando con el banco…';
-      T.api('comprar', { items: cart, name: name.value.trim(), email: email.value.trim(), accept: accept.checked }).then(function (r) {
+      T.api('comprar', { items: cart, name: name.value.trim(), email: email.value.trim(), accepted: accepted }).then(function (r) {
         if (!/^https:\/\/sis(-t)?\.redsys\.es(:25443)?\//.test(r.action)) throw new Error('No se pudo iniciar el pago.');
         var f = el('form', { method: 'POST', action: r.action, hidden: true }, ['Ds_SignatureVersion', 'Ds_MerchantParameters', 'Ds_Signature'].map(function (k) { return el('input', { type: 'hidden', name: k, value: r[k] }); }));
         document.body.append(f); f.submit();
       }).catch(function (x) { err.textContent = x.message; pay.disabled = false; pay.textContent = label; });
     } }, field('Nombre y apellidos', name), field('Email', email, 'Revísalo bien: es donde queda registrada tu compra.'),
-      el('label', { class: 'check' }, accept, el('span', {}, 'He leído y acepto las ', el('a', { href: '#condiciones', text: 'condiciones de compra', onclick: function () { d.close(); } }), '.')),
+      terms,
       err, pay, el('p', { class: 'muted small', text: 'Pago seguro con Redsys' })));
   }
 

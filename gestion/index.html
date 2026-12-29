@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="strict-origin">
+<title>Gestión de bonos · Uso interno</title>
+<link rel="icon" href="../favicon.ico" sizes="any">
+<link rel="stylesheet" href="gestion.css?v=1">
+</head>
+<body class="g-page t-page">
+<main class="g-shell">
+  <header class="g-hero">
+    <div><span class="t-interno">Uso interno · Personal del hotel</span><h1>Gestión de bonos</h1><p id="estado">Sercotel Guadiana</p></div>
+    <div class="g-actions"><span id="quien"></span><a class="g-button g-hero-secondary" href="../" target="_blank" rel="noopener">Ver la web del cliente</a><button type="button" id="salir" class="g-button g-hero-secondary" hidden>Salir</button></div>
+  </header>
+  <p id="notice" role="status" class="g-notice"></p>
+  <section class="g-card">
+    <div class="g-tabs" id="tabs"></div>
+    <div class="g-detail-body" id="view"><p>Cargando…</p></div>
+  </section>
+</main>
+<dialog id="dialogo" class="t-dialog" aria-labelledby="dialogo-t"></dialog>
+<script src="firebase-app-9.22.1-compat.js"></script>
+<script src="firebase-auth-9.22.1-compat.js"></script>
+<script src="../comun.js?v=1"></script>
+<script src="gestion.js?v=1"></script>
+</body>
+</html>

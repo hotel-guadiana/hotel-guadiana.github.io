@@ -67,6 +67,9 @@ button:disabled { cursor:default; }
 .field small { display:block; color:var(--muted); margin-top:4px; }
 .check { display:flex; gap:10px; align-items:flex-start; margin-bottom:14px; font-size:.95rem; }
 .check input { width:20px; height:20px; margin:2px 0 0; accent-color:var(--green); flex:none; }
+.terms { border-top:1px solid var(--line); padding-top:14px; }
+.terms h3 { margin-bottom:6px; }
+.terms p { max-height:190px; overflow:auto; background:var(--mist); border-radius:8px; padding:12px 14px; font-size:.92rem; }
 .err { color:var(--ko); font-weight:600; margin:0 0 10px; }
 .err:empty { display:none; }
 

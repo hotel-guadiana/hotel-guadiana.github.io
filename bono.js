@@ -5,7 +5,7 @@
 
   function ask(message) {
     var input = el('input', { type: 'text', required: true, autocomplete: 'off', autocapitalize: 'characters', placeholder: 'GUA-XXXX-XXXX-XXXX', maxlength: 40 });
-    box.replaceChildren(el('h1', { text: 'Consultar un bono' }), el('p', { text: 'Escribe el código para ver su saldo y su caducidad.' }),
+    box.replaceChildren(el('h1', { text: 'Consultar un bono' }), el('p', { text: 'Escribe el código que aparece junto al QR, el que empieza por GUA. Verás su saldo y su caducidad.' }),
       el('form', { onsubmit: function (e) { e.preventDefault(); location.hash = input.value.trim(); } },
         el('label', { class: 'field' }, el('span', { text: 'Código del bono' }), input), el('p', { class: 'err', role: 'alert', text: message || '' }), el('button', { class: 'primary', text: 'Consultar' })));
   }
@@ -45,6 +45,7 @@
   function load() {
     var code = decodeURIComponent(location.hash.slice(1));
     if (!code) return ask();
+    if (/^\s*\d{4}(BONO[A-Z0-9]{4}|T[A-Z0-9]{7})\s*$/i.test(code)) return ask('Ese es el número de pedido. El código del bono empieza por GUA.');
     box.replaceChildren(el('p', { class: 'muted', text: 'Buscando el bono…' }));
     T.api('bono', { code: code }).then(show).catch(function (e) { ask(e.message); });
   }
