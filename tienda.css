@@ -109,20 +109,31 @@ footer .wrap { display:flex; justify-content:space-between; flex-wrap:wrap; gap:
 
 .page-bono main { padding:36px 0 60px; }
 .page-bono h1 { font-size:2rem; color:var(--green); margin-bottom:12px; }
-.voucher { display:grid; grid-template-columns:1fr 220px; border:1px solid var(--line); border-top:8px solid var(--gold); border-radius:14px; margin-bottom:18px; overflow:hidden; }
-.voucher-main { padding:28px; min-width:0; }
-.voucher .state { font-weight:700; color:var(--green); margin-bottom:8px; }
-.voucher.off .state { color:var(--ko); }
-.voucher .to { font-size:1.2rem; }
-.voucher .message { font-family:var(--serif); font-size:1.2rem; font-style:italic; }
-.voucher dl { display:flex; gap:14px 32px; flex-wrap:wrap; margin:18px 0 0; }
-.voucher dt { color:var(--muted); font-size:.9rem; }
-.voucher dd { margin:0; font-weight:700; font-size:1.2rem; }
-.voucher-code { background:var(--mist); display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; gap:8px; padding:22px 14px; }
-.voucher-code strong { white-space:nowrap; font-size:1rem; }
-.voucher-code span { color:var(--muted); font-size:.9rem; }
+.page-bono { background:#fbf6e9; }
+.page-bono .top { background:#fff; }
+.gift-hello { font:700 clamp(1.7rem,5vw,2.4rem)/1.15 var(--serif); color:var(--green); text-align:center; text-wrap:balance; margin:0 0 24px; overflow-wrap:anywhere; }
+.gift-hello.off { color:var(--ko); }
+.gift { border-radius:22px; overflow:hidden; background:#fff; box-shadow:0 14px 40px rgba(60,45,5,.16); margin-bottom:22px; }
+.gift-front { background:var(--green); color:#fff; border-bottom:8px solid var(--gold); padding:44px 32px 36px; text-align:center; }
+.page-bono .gift h1 { color:#fff; font-size:clamp(2.2rem,8vw,3.5rem); margin:10px 0 0; overflow-wrap:anywhere; }
+.gift-hotel { margin:0; font-size:.95rem; color:#dcebe2; }
+.gift-test { display:inline-block; background:var(--gold); color:var(--ink); font-weight:700; border-radius:8px; padding:3px 12px; }
+.gift-message { font:italic 1.3rem/1.45 var(--serif); max-width:30rem; margin:20px auto 0; }
+.gift-from { margin:12px 0 0; color:#dcebe2; }
+.gift-front .ticks { display:inline-block; text-align:left; margin:22px 0 0; }
+.gift-front .ticks li::before { border-color:var(--gold); }
+.gift-back { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:18px 32px; padding:26px 24px; }
+.gift-back p { margin:6px 0 0; }
+.gift-code { font-size:1.2rem; white-space:nowrap; }
+.gift.off .gift-front { background:#6d7a72; border-color:#9aa69e; }
+.gift.off .qr { opacity:.2; }
 .qr { width:170px; height:170px; image-rendering:pixelated; background:#fff; padding:10px; border-radius:8px; }
-.voucher.off .qr { opacity:.2; }
+.how { margin:36px 0 28px; }
+.how h2 { font-size:1.4rem; color:var(--green); margin-bottom:12px; }
+.how ol { margin:0; padding-left:1.4em; }
+.how li { margin:8px 0; padding-left:6px; }
+.how li::marker { font-weight:700; color:var(--green); }
+.page-bono .actions { justify-content:center; }
 .actions { display:flex; gap:18px; align-items:center; flex-wrap:wrap; margin-top:22px; }
 .actions .primary { width:auto; }
 
@@ -131,7 +142,8 @@ footer .wrap { display:flex; justify-content:space-between; flex-wrap:wrap; gap:
   .top nav { gap:14px; font-size:.92rem; }
   .cart-button { padding:9px 12px; }
   .intro { padding:34px 0 28px; }
-  .voucher { grid-template-columns:1fr; }
+  .gift-front { padding:34px 20px 28px; }
+  .gift-back { text-align:center; }
 }
 @media (prefers-reduced-motion:reduce) { html { scroll-behavior:auto; } }
-@media print { .no-print { display:none !important; } body { font-size:12pt; } .page-bono main { padding:10mm 0 0; } .voucher { grid-template-columns:1fr 220px; } * { print-color-adjust:exact; -webkit-print-color-adjust:exact; } }
+@media print { .no-print { display:none !important; } body { font-size:12pt; } .page-bono main { padding:10mm 0 0; } .page-bono { background:#fff; } .gift { box-shadow:none; border:1px solid var(--line); break-inside:avoid; } * { print-color-adjust:exact; -webkit-print-color-adjust:exact; } }

@@ -1,8 +1,7 @@
 (function () {
   'use strict';
   var T = window.Tienda, el = T.el, box = document.getElementById('bono');
-  var STAFF = 'https://nataliogc.github.io/Grupos/Tienda-Bonos.html#';
-  var LABEL = { ACTIVO: 'Listo para usar', CANJEADO: 'Ya utilizado', CADUCADO: 'Caducado', ANULADO: 'Anulado' };
+  var LABEL = { CANJEADO: 'Este bono ya se ha utilizado', CADUCADO: 'Este bono ha caducado', ANULADO: 'Este bono está anulado' };
 
   function ask(message) {
     var input = el('input', { type: 'text', required: true, autocomplete: 'off', autocapitalize: 'characters', placeholder: 'GUA-XXXX-XXXX-XXXX', maxlength: 40 });
@@ -14,25 +13,34 @@
     var q = qrcode(0, 'M'); q.addData('https://tienda.hotelguadiana.es/bono.html#' + code); q.make();
     return el('img', { class: 'qr', src: q.createDataURL(8, 0), alt: 'Código QR del bono' });
   }
+  function steps(v) {
+    var list = ['Reserva antes de venir: llama al 926 22 33 13 o escribe a info@hotelguadiana.es.', 'Al llegar, enseña este código en el móvil o impreso.',
+      v.type === 'experiencia' ? 'Nosotros nos ocupamos del resto. ¡A disfrutar!' : 'Si no lo gastas todo, el saldo que quede se guarda para otra visita.'];
+    return el('section', { class: 'how no-print' }, el('h2', { text: 'Cómo usarlo' }), el('ol', {}, list.map(function (x) { return el('li', { text: x }); })));
+  }
   function show(v) {
+    var ok = v.status === 'ACTIVO', money = v.type !== 'experiencia', partial = money && v.remainingCents !== v.valueCents;
     document.title = v.name + ' · Sercotel Guadiana';
-    var balance = v.type !== 'experiencia' && v.remainingCents !== v.valueCents;
-    box.replaceChildren(
-      el('article', { class: 'voucher' + (v.status === 'ACTIVO' ? '' : ' off') },
-        el('div', { class: 'voucher-main' },
-          el('p', { class: 'state', text: (v.test ? 'BONO DE PRUEBA · ' : '') + (LABEL[v.status] || v.status) }),
+    box.replaceChildren.apply(box, [
+      el('p', { class: 'gift-hello' + (ok ? '' : ' off'), text: ok ? (v.to ? v.to + ', tienes un regalo' : 'Tu bono regalo') : (LABEL[v.status] || v.status) }),
+      el('article', { class: 'gift' + (ok ? '' : ' off') },
+        el('div', { class: 'gift-front' },
+          v.test && el('p', { class: 'gift-test', text: 'Bono de prueba' }),
+          el('p', { class: 'gift-hotel', text: 'Sercotel Guadiana · Ciudad Real' }),
           el('h1', { text: v.name }),
-          v.to && el('p', { class: 'to' }, 'Para ', el('strong', { text: v.to })),
-          v.message && el('p', { class: 'message pre', text: v.message }),
-          v.to && el('p', { class: 'muted', text: 'De parte de ' + v.from }),
-          v.includes.length > 0 && el('ul', { class: 'ticks' }, v.includes.map(function (x) { return el('li', { text: x }); })),
-          el('dl', {}, v.type !== 'experiencia' && el('div', {}, el('dt', { text: balance ? 'Saldo disponible' : 'Valor' }), el('dd', { text: T.euros(v.remainingCents) + (balance ? ' de ' + T.euros(v.valueCents) : '') })),
-            el('div', {}, el('dt', { text: 'Válido hasta' }), el('dd', { text: T.fecha(v.expiresOn) })))),
-        el('div', { class: 'voucher-code' }, qr(v.code), el('strong', { text: v.code }), el('span', { text: 'Enséñalo en recepción' }))),
+          v.message && el('p', { class: 'gift-message pre', text: v.message }),
+          v.to && el('p', { class: 'gift-from', text: 'De parte de ' + v.from }),
+          v.includes.length > 0 && el('ul', { class: 'ticks' }, v.includes.map(function (x) { return el('li', { text: x }); }))),
+        el('div', { class: 'gift-back' }, qr(v.code),
+          el('div', {}, el('strong', { class: 'gift-code', text: v.code }),
+            money && el('p', {}, partial ? 'Te quedan ' : 'Valor: ', el('b', { text: T.euros(v.remainingCents) }), partial && ' de ' + T.euros(v.valueCents)),
+            el('p', {}, 'Válido hasta el ', el('b', { text: T.fecha(v.expiresOn) }))))),
+      ok && el('div', { class: 'actions no-print' }, el('button', { type: 'button', class: 'primary', text: 'Imprimir o guardar en PDF', onclick: function () { window.print(); } }),
+        el('a', { class: 'secondary', href: 'tel:+34926223313', text: 'Llamar para reservar' })),
+      ok && steps(v),
       v.conditions && el('p', { class: 'pre muted small', text: v.conditions }),
-      el('p', { class: 'muted small', text: 'Sercotel Guadiana · C/ Guadiana, 36 · 13002 Ciudad Real · Tel. 926 22 33 13 · info@hotelguadiana.es' }),
-      el('div', { class: 'actions no-print' }, el('button', { type: 'button', class: 'primary', text: 'Imprimir o guardar en PDF', onclick: function () { window.print(); } }),
-        el('a', { class: 'link', href: STAFF + v.code, text: 'Personal del hotel: canjear' })));
+      el('p', { class: 'muted small', text: 'Sercotel Guadiana · C/ Guadiana, 36 · 13002 Ciudad Real · Tel. 926 22 33 13 · info@hotelguadiana.es' })
+    ].filter(Boolean));
   }
   function load() {
     var code = decodeURIComponent(location.hash.slice(1));
