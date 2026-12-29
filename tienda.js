@@ -3,6 +3,8 @@
   var T = window.Tienda, el = T.el, euros = T.euros;
   var $ = function (id) { return document.getElementById(id); };
   var KEY = 'guadiana-carrito-1';
+  /* Con ?privada se activa el botón aunque la tienda esté cerrada; el servidor solo acepta los correos autorizados. */
+  var PRIVADA = new URLSearchParams(location.search).has('privada');
   var shop = null, cart = [], buyer = { name: '', email: '' };
   try { cart = JSON.parse(localStorage.getItem(KEY)) || []; } catch (_) {}
   if (!Array.isArray(cart)) cart = [];
@@ -124,7 +126,7 @@
     var email = el('input', { type: 'email', maxlength: 120, autocomplete: 'email', required: true, value: buyer.email, oninput: function () { buyer.email = email.value; } });
     var accept = el('input', { type: 'checkbox', required: true });
     var err = el('p', { class: 'err', role: 'alert' });
-    var closed = !shop.open && !shop.test;
+    var closed = !shop.open && !shop.test && !PRIVADA;
     var pay = el('button', { class: 'primary', text: closed ? 'La tienda abrirá pronto' : 'Pagar ' + euros(total) + ' con tarjeta', disabled: closed });
     body.append(el('form', { onsubmit: function (e) {
       e.preventDefault(); err.textContent = ''; pay.disabled = true;
