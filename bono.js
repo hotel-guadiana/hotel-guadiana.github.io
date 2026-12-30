@@ -13,8 +13,9 @@
     var q = qrcode(0, 'M'); q.addData('https://tienda.hotelguadiana.es/bono.html#' + code); q.make();
     return el('img', { class: 'qr', src: q.createDataURL(8, 0), alt: 'Código QR del bono' });
   }
+  function message(v) { return 'Hola: deseo utilizar mi bono para la reserva.\n\nBono: ' + v.name + '\nCódigo: ' + v.code + '\nFecha que me gustaría: \nPersonas: '; }
   function steps(v) {
-    var list = ['Llama al 926 22 33 13 o escribe a info@hotelguadiana.es.', 'Di que deseas utilizar tu bono para la reserva e indica el código: ' + v.code + '.', 'Te confirmamos la reserva según disponibilidad.', 'Puedes cancelar la reserva según las condiciones. Si no la cancelas a tiempo, el bono se dará por consumido.', 'Al llegar, enseña este código en el móvil o impreso.'
+    var list = ['Llama o escribe por WhatsApp al 926 22 33 13, o manda un correo a info@hotelguadiana.es.', 'Di que deseas utilizar tu bono para la reserva e indica el código: ' + v.code + '.', 'Te confirmamos la reserva según disponibilidad.', 'Puedes cancelar la reserva según las condiciones. Si no la cancelas a tiempo, el bono se dará por consumido.', 'Al llegar, enseña este código en el móvil o impreso.'
     ].concat(v.type === 'experiencia' ? ['Nosotros nos ocupamos del resto. ¡A disfrutar!'] :
       ['Si el servicio cuesta más que el saldo del bono, pagas la diferencia en el hotel a la entrada.', 'Si no lo gastas todo, el saldo que quede se guarda para otra visita.']);
     return el('section', { class: 'how no-print' }, el('h2', { text: 'Cómo canjearlo' }), el('ol', {}, list.map(function (x) { return el('li', { text: x }); })));
@@ -36,10 +37,11 @@
           el('div', {}, el('strong', { class: 'gift-code', text: v.code }),
             money && el('p', {}, partial ? 'Te quedan ' : 'Valor: ', el('b', { text: T.euros(v.remainingCents) }), partial && ' de ' + T.euros(v.valueCents)),
             el('p', {}, 'Válido hasta el ', el('b', { text: T.fecha(v.expiresOn) })),
-            ok && el('p', { class: 'small', text: 'Para canjearlo, llama al 926 22 33 13 o escribe a info@hotelguadiana.es: di que deseas utilizar tu bono para la reserva e indica este código.' })))),
+            ok && el('p', { class: 'small', text: 'Para canjearlo, llama o escribe por WhatsApp al 926 22 33 13, o manda un correo a info@hotelguadiana.es: di que deseas utilizar tu bono para la reserva e indica este código.' })))),
       ok && el('div', { class: 'actions no-print' }, el('button', { type: 'button', class: 'primary', text: 'Imprimir o guardar en PDF', onclick: function () { window.print(); } }),
         el('a', { class: 'secondary', href: 'tel:+34926223313', text: 'Llamar para reservar' }),
-        el('a', { class: 'secondary', href: 'mailto:info@hotelguadiana.es?subject=' + encodeURIComponent('Reserva con bono ' + v.code) + '&body=' + encodeURIComponent('Hola:\n\nDeseo utilizar mi bono para la reserva.\n\nBono: ' + v.name + '\nCódigo: ' + v.code + '\nFecha que me gustaría: \nPersonas: \nTeléfono: \n\nGracias.'), text: 'Escribir para reservar' })),
+        el('a', { class: 'secondary', href: 'https://wa.me/34926223313?text=' + encodeURIComponent(message(v)), target: '_blank', rel: 'noopener', text: 'Reservar por WhatsApp' }),
+        el('a', { class: 'secondary', href: 'mailto:info@hotelguadiana.es?subject=' + encodeURIComponent('Reserva con bono ' + v.code) + '&body=' + encodeURIComponent(message(v) + '\nTeléfono: '), text: 'Reservar por correo' })),
       ok && steps(v),
       v.conditions && el('p', { class: 'pre muted small', text: v.conditions }),
       el('p', { class: 'muted small', text: 'Sercotel Guadiana · C/ Guadiana, 36 · 13002 Ciudad Real · Tel. 926 22 33 13 · info@hotelguadiana.es' })

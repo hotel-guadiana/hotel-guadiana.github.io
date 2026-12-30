@@ -215,8 +215,8 @@ window.TIENDA_MESACHEF = { apiKey: "AIzaSyAXv_wKD48EFDe8FBQ-6m0XGUNoxSRiTJY", au
   const CANCELAR = 'Puede cancelar su reserva según las condiciones de cancelación que se le indiquen al reservar. Si no la cancela según esas condiciones, el bono se dará por consumido.';
   const TERMS = {
     dinero: ['Vale por el importe indicado, para usar en los servicios de Sercotel Guadiana.', 'Se puede usar en varias veces: el saldo que quede se conserva hasta la caducidad.', 'Si el servicio contratado cuesta más que el saldo del bono, la diferencia se paga en el hotel a la entrada.',
-      'Para canjearlo hay que llamar al 926 22 33 13 o escribir a info@hotelguadiana.es, decir que se desea utilizar el bono para la reserva e indicar su código. Reserva previa, según disponibilidad.', CANCELAR, PORTADOR, DESISTIR],
-    servicio: ['Válido solo para los servicios indicados en el bono.', 'Se usa de una sola vez. No se puede fraccionar.', 'Para canjearlo hay que llamar al 926 22 33 13 o escribir a info@hotelguadiana.es, decir que se desea utilizar el bono para la reserva e indicar su código. Reserva previa obligatoria, según disponibilidad.',
+      'Para canjearlo hay que llamar o escribir por WhatsApp al 926 22 33 13, o mandar un correo a info@hotelguadiana.es, decir que se desea utilizar el bono para la reserva e indicar su código. Reserva previa, según disponibilidad.', CANCELAR, PORTADOR, DESISTIR],
+    servicio: ['Válido solo para los servicios indicados en el bono.', 'Se usa de una sola vez. No se puede fraccionar.', 'Para canjearlo hay que llamar o escribir por WhatsApp al 926 22 33 13, o mandar un correo a info@hotelguadiana.es, decir que se desea utilizar el bono para la reserva e indicar su código. Reserva previa obligatoria, según disponibilidad.',
       'No incluye desplazamientos ni extras. Consulte suplementos por niños o tercera persona.', CANCELAR, PORTADOR, DESISTIR]
   };
   const suggested = (type, day) => {
