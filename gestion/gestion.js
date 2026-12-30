@@ -183,9 +183,16 @@ window.TIENDA_MESACHEF = { apiKey: "AIzaSyAXv_wKD48EFDe8FBQ-6m0XGUNoxSRiTJY", au
       return el('div', { class: 't-product-box' }, el(me.canManage ? 'button' : 'div', { type: me.canManage ? 'button' : null, class: 't-product', onclick: me.canManage ? () => editProduct(p) : null }, thumb(p),
         el('div', {}, el('strong', { text: p.name }), el('span', { text: (p.type === 'libre' ? `De ${euros(p.minCents)} a ${euros(p.maxCents)}` : euros(p.priceCents)) + (p.category ? ' · ' + p.category : '') }),
           el('span', { text: `Vendidos: ${p.sold || 0}${p.stock != null ? ' de ' + p.stock : ''}` }), el('div', {}, el('span', { class: 'g-badge g-badge-' + st[1], text: st[0] })))),
-        p.visible && el('div', { class: 't-product-links' }, el('button', { type: 'button', class: 't-table-button', text: 'Copiar enlace', 'aria-label': 'Copiar enlace de ' + p.name, onclick: () => copyLink(p) }),
-          el('a', { class: 't-table-button', href: 'https://wa.me/?text=' + encodeURIComponent(`${p.name} · Sercotel Guadiana\n${shopLink(p)}`), target: '_blank', rel: 'noopener', text: 'Enviar por WhatsApp' })));
+        me.canManage && el('div', { class: 't-product-links' }, p.visible && [el('button', { type: 'button', class: 't-table-button', text: 'Copiar enlace', 'aria-label': 'Copiar enlace de ' + p.name, onclick: () => copyLink(p) }),
+          el('a', { class: 't-table-button', href: 'https://wa.me/?text=' + encodeURIComponent(`${p.name} · Sercotel Guadiana\n${shopLink(p)}`), target: '_blank', rel: 'noopener', text: 'Enviar por WhatsApp' })],
+          el('button', { type: 'button', class: 't-table-button t-danger', text: 'Eliminar', 'aria-label': 'Eliminar ' + p.name, onclick: e => removeProduct(p, e.currentTarget, null) })));
     })));
+  }
+
+  function removeProduct(p, b, errorBox, done) {
+    const sold = p.sold ? `\n\nYa se ha vendido ${p.sold === 1 ? '1 vez' : p.sold + ' veces'}: lo que compraron los clientes sigue valiendo y no se borra de Ventas.` : '';
+    if (!window.confirm(`¿Eliminar «${p.name}» de los bonos en venta? No se puede deshacer.${sold}`)) return;
+    busy(b, errorBox, async () => { await api('borrarProducto', { id: p.id }); if (done) done(); await reload(); notice(`Eliminado: ${p.name}.`); });
   }
 
   /** Reduce la foto en el navegador: así cabe en la base de datos y carga rápido. */
@@ -268,7 +275,7 @@ window.TIENDA_MESACHEF = { apiKey: "AIzaSyAXv_wKD48EFDe8FBQ-6m0XGUNoxSRiTJY", au
       await api('guardarProducto', { product });
       d.close(); await reload(); notice(`Guardado: ${product.name}.`);
     });
-    const remove = p.id && !sold ? button('Borrar', () => { if (window.confirm(`¿Borrar «${p.name}»? No se puede deshacer.`)) busy(remove, err, async () => { await api('borrarProducto', { id: p.id }); d.close(); await reload(); notice('Bono borrado.'); }); }, 't-danger') : null;
+    const remove = p.id ? button('Eliminar', () => removeProduct(p, remove, err, () => d.close()), 't-danger') : null;
     d.replaceChildren(el('form', { novalidate: true, onsubmit: e => { e.preventDefault(); submit(); } },
       el('h2', { id: 'dialogo-t', text: p.id ? 'Editar bono' : 'Nuevo bono' }),
       el('div', { class: 't-grid' }, field('Nombre', f.name), field('Tipo', f.type), field('Categoría', f.category, 'Agrupa los bonos en la tienda.'), priceF, minF, maxF),
