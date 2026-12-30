@@ -5,7 +5,7 @@
   var KEY = 'guadiana-carrito-1';
   /* Con ?privada se activa el botón aunque la tienda esté cerrada; el servidor solo acepta los correos autorizados. */
   var PRIVADA = new URLSearchParams(location.search).has('privada');
-  var shop = null, cart = [], buyer = { name: '', email: '' }, accepted = {};
+  var shop = null, cart = [], buyer = { name: '', email: '', phone: '' }, accepted = {};
   try { cart = JSON.parse(localStorage.getItem(KEY)) || []; } catch (_) {}
   if (!Array.isArray(cart)) cart = [];
 
@@ -123,6 +123,7 @@
     })), el('div', { class: 'total' }, el('span', { text: 'Total' }), el('strong', { text: euros(total) })));
 
     var name = el('input', { type: 'text', maxlength: 60, minlength: 2, autocomplete: 'name', required: true, value: buyer.name, oninput: function () { buyer.name = name.value; } });
+    var phone = el('input', { type: 'tel', maxlength: 30, autocomplete: 'tel', required: true, value: buyer.phone, oninput: function () { buyer.phone = phone.value; } });
     var email = el('input', { type: 'email', maxlength: 120, autocomplete: 'email', required: true, value: buyer.email, oninput: function () { buyer.email = email.value; } });
     /* Cada bono lleva sus condiciones: se leen aquí y se aceptan una a una. */
     var terms = cart.map(function (l) { return find(l.id); }).filter(function (p, i, all) { return all.indexOf(p) === i; }).map(function (p) {
@@ -136,12 +137,12 @@
     body.append(el('form', { onsubmit: function (e) {
       e.preventDefault(); err.textContent = ''; pay.disabled = true;
       var label = pay.textContent; pay.textContent = 'Conectando con el banco…';
-      T.api('comprar', { items: cart, name: name.value.trim(), email: email.value.trim(), accepted: accepted }).then(function (r) {
+      T.api('comprar', { items: cart, name: name.value.trim(), email: email.value.trim(), phone: phone.value.trim(), accepted: accepted }).then(function (r) {
         if (!/^https:\/\/sis(-t)?\.redsys\.es(:25443)?\//.test(r.action)) throw new Error('No se pudo iniciar el pago.');
         var f = el('form', { method: 'POST', action: r.action, hidden: true }, ['Ds_SignatureVersion', 'Ds_MerchantParameters', 'Ds_Signature'].map(function (k) { return el('input', { type: 'hidden', name: k, value: r[k] }); }));
         document.body.append(f); f.submit();
       }).catch(function (x) { err.textContent = x.message; pay.disabled = false; pay.textContent = label; });
-    } }, field('Nombre y apellidos', name), field('Email', email, 'Revísalo bien: es donde queda registrada tu compra.'),
+    } }, field('Nombre y apellidos', name), field('Email', email, 'Revísalo bien: es donde queda registrada tu compra.'), field('Teléfono', phone, 'Solo para avisarte si hay algún problema con tu compra.'),
       terms, el('p', { class: 'muted small', text: 'Si tienes derecho a desistir, puedes hacerlo durante 14 días naturales con el botón «Desistir del contrato aquí», al pie de esta web. No se aplica a los servicios con fecha concreta.' }),
       err, pay, el('p', { class: 'muted small', text: 'Pago seguro con Redsys' })));
   }

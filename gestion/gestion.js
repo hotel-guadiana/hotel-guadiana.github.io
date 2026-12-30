@@ -212,15 +212,16 @@ window.TIENDA_MESACHEF = { apiKey: "AIzaSyAXv_wKD48EFDe8FBQ-6m0XGUNoxSRiTJY", au
   /** Condiciones propuestas según el tipo de bono. Son un punto de partida: se pueden cambiar y solo valen al guardar. */
   const DESISTIR = 'Puede desistir de la compra en 14 días naturales con el botón «Desistir del contrato aquí» de la web o escribiendo a info@hotelguadiana.es. Después no es reembolsable ni canjeable por dinero.';
   const PORTADOR = 'Puede usarlo quien presente el código. Guárdelo como si fuera dinero.';
+  const CANCELAR = 'Puede cancelar su reserva según las condiciones de cancelación que se le indiquen al reservar. Si no la cancela según esas condiciones, el bono se dará por consumido.';
   const TERMS = {
-    dinero: ['Vale por el importe indicado, para usar en los servicios de Sercotel Guadiana.', 'Se puede usar en varias veces: el saldo que quede se conserva hasta la caducidad.', 'Si el gasto supera el saldo, la diferencia se paga en el hotel.',
-      'Reserva previa en el 926 22 33 13, según disponibilidad.', PORTADOR, DESISTIR],
-    servicio: ['Válido solo para los servicios indicados en el bono.', 'Se usa de una sola vez. No se puede fraccionar.', 'Reserva previa obligatoria en el 926 22 33 13, según disponibilidad, indicando el código del bono.',
-      'No incluye desplazamientos ni extras. Consulte suplementos por niños o tercera persona.', PORTADOR, DESISTIR]
+    dinero: ['Vale por el importe indicado, para usar en los servicios de Sercotel Guadiana.', 'Se puede usar en varias veces: el saldo que quede se conserva hasta la caducidad.', 'Si el servicio contratado cuesta más que el saldo del bono, la diferencia se paga en el hotel a la entrada.',
+      'Para canjearlo hay que llamar al 926 22 33 13 o escribir a info@hotelguadiana.es, decir que se desea utilizar el bono para la reserva e indicar su código. Reserva previa, según disponibilidad.', CANCELAR, PORTADOR, DESISTIR],
+    servicio: ['Válido solo para los servicios indicados en el bono.', 'Se usa de una sola vez. No se puede fraccionar.', 'Para canjearlo hay que llamar al 926 22 33 13 o escribir a info@hotelguadiana.es, decir que se desea utilizar el bono para la reserva e indicar su código. Reserva previa obligatoria, según disponibilidad.',
+      'No incluye desplazamientos ni extras. Consulte suplementos por niños o tercera persona.', CANCELAR, PORTADOR, DESISTIR]
   };
   const suggested = (type, day) => {
-    const list = [...TERMS[type === 'experiencia' ? 'servicio' : 'dinero']];
-    if (day) list[list.length - 1] = `Válido únicamente el ${fecha(day)}. Al ser un servicio con fecha concreta, no hay derecho de desistimiento: no se admiten cancelaciones ni devoluciones.`;
+    const list = TERMS[type === 'experiencia' ? 'servicio' : 'dinero'].filter(x => !day || x !== CANCELAR);
+    if (day) list[list.length - 1] = `Válido únicamente el ${fecha(day)}. Al ser un servicio con fecha concreta, no hay derecho de desistimiento: no se admiten cancelaciones ni devoluciones. Si no se usa ese día, el bono se dará por consumido.`;
     return list.map((x, i) => `${i + 1}. ${x}`).join('\n');
   };
 
@@ -257,7 +258,7 @@ window.TIENDA_MESACHEF = { apiKey: "AIzaSyAXv_wKD48EFDe8FBQ-6m0XGUNoxSRiTJY", au
     const syncTerms = () => { dated.hidden = f.type.value !== 'experiencia' || f.mode.value !== 'fecha'; };
     f.conditions.addEventListener('input', tell);
     f.type.addEventListener('change', () => { if (f.conditions.value === proposal) propose(suggested(f.type.value)); });
-    f.expires.addEventListener('change', () => { if (f.conditions.value === proposal && /^6\. Válido únicamente/m.test(proposal)) propose(suggested(f.type.value, f.expires.value)); });
+    f.expires.addEventListener('change', () => { if (f.conditions.value === proposal && /^\d+\. Válido únicamente/m.test(proposal)) propose(suggested(f.type.value, f.expires.value)); });
     f.mode.addEventListener('change', () => { if (f.conditions.value === proposal && f.mode.value !== 'fecha') propose(suggested(f.type.value)); });
     f.type.addEventListener('change', sync); f.mode.addEventListener('change', sync); f.type.addEventListener('change', syncTerms); f.mode.addEventListener('change', syncTerms);
     const save = el('button', { class: 'g-button t-ok', text: 'Guardar' });
@@ -315,20 +316,21 @@ window.TIENDA_MESACHEF = { apiKey: "AIzaSyAXv_wKD48EFDe8FBQ-6m0XGUNoxSRiTJY", au
   function csv(sales) {
     const q = v => { let s = String(v == null ? '' : v); if (/^[=+\-@\t]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
     const n = c => (c / 100).toFixed(2).replace('.', ',');
-    const rows = [['Fecha', 'Pedido', 'Código', 'Bono', 'Estado', 'Valor', 'Usado', 'Saldo', 'Caduca', 'Comprador', 'Email', 'Para', 'Prueba']]
-      .concat(sales.vouchers.map(v => [hora(v.createdAt), v.orderId, v.code, v.name, NAMES[v.statusNow], n(v.valueCents), n(v.valueCents - v.remainingCents), n(v.remainingCents), fecha(v.expiresOn), v.buyerName, v.buyerEmail, v.to, v.test ? 'Sí' : '']));
+    const phones = new Map(sales.orders.map(o => [o.orderId, (o.phone || '').replace(/^\+/, '00')]));
+    const rows = [['Fecha', 'Pedido', 'Código', 'Bono', 'Estado', 'Valor', 'Usado', 'Saldo', 'Caduca', 'Comprador', 'Email', 'Teléfono', 'Para', 'Prueba']]
+      .concat(sales.vouchers.map(v => [hora(v.createdAt), v.orderId, v.code, v.name, NAMES[v.statusNow], n(v.valueCents), n(v.valueCents - v.remainingCents), n(v.remainingCents), fecha(v.expiresOn), v.buyerName, v.buyerEmail, phones.get(v.orderId) || '', v.to, v.test ? 'Sí' : '']));
     const url = URL.createObjectURL(new Blob(['\ufeff' + rows.map(r => r.map(q).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
     el('a', { href: url, download: `bonos-guadiana_${state.from}_${state.to}.csv` }).click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   function renderSales(out) {
     const s = state.sales, t = summary(s), byCode = new Map(s.vouchers.map(v => [v.code, v]));
-    const search = el('input', { type: 'search', placeholder: 'Nombre, email, pedido o código' }), unpaid = el('input', { type: 'checkbox' }), body = el('tbody');
+    const search = el('input', { type: 'search', placeholder: 'Nombre, email, pedido o código', value: state.find || '' }), unpaid = el('input', { type: 'checkbox' }), body = el('tbody');
     const draw = () => {
       const q = search.value.trim().toLowerCase();
-      const rows = s.orders.filter(o => (unpaid.checked || !['PENDIENTE', 'DENEGADO'].includes(o.status)) && (!q || [o.orderId, o.name, o.email, ...o.vouchers, ...o.lines.map(l => l.gift.to)].join(' ').toLowerCase().includes(q)));
+      const rows = s.orders.filter(o => (unpaid.checked || !['PENDIENTE', 'DENEGADO'].includes(o.status)) && (!q || [o.orderId, o.name, o.email, o.phone, ...o.vouchers, ...o.lines.map(l => l.gift.to)].join(' ').toLowerCase().includes(q)));
       body.replaceChildren(...(rows.length ? rows.map(o => el('tr', {}, el('td', {}, hora(o.createdAt), el('div', { class: 't-soft', text: o.orderId })),
-        el('td', {}, o.name, el('div', { class: 't-soft', text: o.email })),
+        el('td', {}, o.name, el('div', { class: 't-soft', text: o.email }), o.phone ? el('div', {}, el('a', { href: 'tel:' + o.phone, text: o.phone })) : null),
         el('td', {}, o.vouchers.length ? o.vouchers.map(c => { const v = byCode.get(c); return el('div', {}, el('button', { type: 'button', class: 't-table-button', text: c, onclick: () => openVoucher(c) }), ' ', v ? el('span', { class: 't-soft', text: `${v.name} · ${NAMES[v.statusNow]}` }) : ''); }) : el('span', { class: 't-soft', text: o.lines.map(l => `${l.qty} × ${l.name}`).join(', ') }), o.review ? el('div', { class: 't-error', text: o.review }) : null),
         el('td', {}, el('strong', { text: euros(o.totalCents) }), o.refundedCents ? el('div', { class: 't-soft', text: 'Devuelto ' + euros(o.refundedCents) }) : null),
         el('td', {}, badge(o.status), o.env !== 'production' ? el('div', { class: 't-soft', text: 'Prueba' }) : null, o.status === 'PAGADO' && o.emailStatus === 'ERROR' ? el('div', { class: 't-error', text: 'Correo no enviado' }) : null),
@@ -339,7 +341,7 @@ window.TIENDA_MESACHEF = { apiKey: "AIzaSyAXv_wKD48EFDe8FBQ-6m0XGUNoxSRiTJY", au
       t.expired ? el('p', { class: 't-soft', text: `Saldo caducado sin usar: ${euros(t.expired)}.` }) : '', s.truncated ? el('p', { class: 't-error', text: 'Hay más de 500 registros: elige menos días para ver los totales completos.' }) : '',
       el('div', { class: 't-row', style: 'margin-bottom:12px' }, el('div', { class: 'grow' }, field('Buscar', search)), el('label', { class: 't-check', style: 'min-height:40px' }, unpaid, 'Ver también las no pagadas'), button('Descargar para Excel', () => csv(s))),
       el('div', { class: 'g-table-wrap' }, el('table', { class: 'g-table' }, el('thead', {}, el('tr', {}, ['Fecha', 'Comprador', 'Bonos', 'Importe', 'Estado', ''].map(x => el('th', { text: x })))), body)));
-    search.addEventListener('input', draw); unpaid.addEventListener('change', draw); draw();
+    search.addEventListener('input', () => { state.find = search.value; draw(); }); unpaid.addEventListener('change', draw); draw();
   }
   /** Solo anota la devolución: el dinero se devuelve antes en el portal del banco, que no avisa a la tienda. */
   function refunded(o) {
@@ -478,8 +480,19 @@ window.TIENDA_MESACHEF = { apiKey: "AIzaSyAXv_wKD48EFDe8FBQ-6m0XGUNoxSRiTJY", au
       catch (x) { throw new Error(x.code === 'auth/too-many-requests' ? 'Demasiados intentos. Espera unos minutos.' : x.code === 'auth/network-request-failed' ? 'No hay conexión.' : 'El correo o la contraseña no son correctos.'); }
     }); } }, el('h2', { text: 'Entrar' }), field('Correo', email), field('Contraseña', pass), err, go, forgot));
   }
+  /** Enlace del aviso de venta: abre el bono de esa compra o, si hay varios, la venta. */
+  async function openSale() {
+    const q = new URLSearchParams(location.search), id = q.get('pedido') || '', day = q.get('dia') || '';
+    if (!/^[0-9A-Z]{8,12}$/.test(id) || !/^\d{4}-\d{2}-\d{2}$/.test(day) || !state.data.me.canManage) return;
+    history.replaceState(null, '', location.pathname);
+    const sales = await api('ventas', { from: day, to: day }), order = sales.orders.find(o => o.orderId === id);
+    if (!order) throw new Error(`No encuentro la compra ${id}.`);
+    if (order.vouchers.length === 1) return openVoucher(order.vouchers[0]);
+    Object.assign(state, { sales, from: day, to: day, find: id });
+    show('ventas');
+  }
   async function start() {
-    try { await reload(); } catch (e) {
+    try { await reload(); await openSale().catch(e => notice(e.message, true)); } catch (e) {
       $('salir').hidden = false;
       $('view').replaceChildren(el('p', { class: 't-error', text: e.message }), button('Volver a intentarlo', start));
     }
