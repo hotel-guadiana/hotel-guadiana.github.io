@@ -1,6 +1,7 @@
 /* Gestión de la tienda de bonos de Sercotel Guadiana. Solo para el personal; independiente de Nexus Groups.
  * Todo pasa por la función tiendaPanel, que comprueba el perfil. Aquí solo se muestra lo que cada uno puede hacer. */
 window.TIENDA_FIREBASE = { apiKey: "AIzaSyCqJsgkASst482SmtLV8x70qajtsay6PGY", authDomain: "gest-grupos-hotel.firebaseapp.com", projectId: "gest-grupos-hotel", storageBucket: "gest-grupos-hotel.firebasestorage.app", messagingSenderId: "323336953379", appId: "1:323336953379:web:cf6288c624520859001b96" };
+window.TIENDA_MESACHEF = { apiKey: "AIzaSyAXv_wKD48EFDe8FBQ-6m0XGUNoxSRiTJY", authDomain: "mesa-chef-prod.firebaseapp.com", projectId: "mesa-chef-prod", appId: "1:43170330072:web:bcdd09e39930ad08bf2ead" };
 (function () {
   'use strict';
   const API = 'https://us-central1-gest-grupos-hotel.cloudfunctions.net/tiendaPanel';
@@ -35,8 +36,9 @@ window.TIENDA_FIREBASE = { apiKey: "AIzaSyCqJsgkASst482SmtLV8x70qajtsay6PGY", au
   const nuevoId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(16).slice(2));
 
   function notice(message, bad) { $('notice').textContent = message || ''; $('notice').classList.toggle('is-error', !!bad); }
+  const sessions = []; // cuentas de Nexus/tienda y de MesaChef
   async function api(action, data) {
-    const user = firebase.auth().currentUser;
+    const user = sessions.map(a => a.currentUser).find(Boolean);
     if (!user) throw new Error('Inicia sesión de nuevo.');
     let r;
     try {
@@ -387,29 +389,36 @@ window.TIENDA_FIREBASE = { apiKey: "AIzaSyCqJsgkASst482SmtLV8x70qajtsay6PGY", au
   const ROLES = { recepcion: 'Recepción: solo canjear bonos', gestion: 'Gestión: acceso completo' };
   const passwordMail = email => firebase.auth().sendPasswordResetEmail(email);
   function viewStaff(view) {
-    const err = el('p', { class: 't-error', role: 'alert' }), list = el('div');
+    const err = el('p', { class: 't-error', role: 'alert' }), list = el('div'), others = el('div', { class: 't-people' });
     const name = el('input', { type: 'text', maxlength: 60 }), email = el('input', { type: 'email', maxlength: 120, autocomplete: 'off' });
     const role = el('select', {}, Object.entries(ROLES).map(([v, t]) => el('option', { value: v, text: t })));
     const add = el('button', { class: 'g-button g-primary', text: 'Dar acceso' });
     const load = async () => {
-      const { staff } = await api('personal');
+      const { staff, nexus } = await api('personal');
       list.replaceChildren(...(staff.length ? staff.map(p => {
         const change = (text, patch, ask) => { const b = el('button', { type: 'button', class: 't-table-button', text, onclick: () => { if (window.confirm(ask)) busy(b, err, async () => { await api('guardarPersona', { ...p, ...patch }); await load(); }); } }); return b; };
         const mail = el('button', { type: 'button', class: 't-table-button', text: 'Enviar correo de contraseña', onclick: () => busy(mail, err, async () => { await passwordMail(p.email); notice('Correo enviado a ' + p.email + '.'); }) });
         const other = p.role === 'gestion' ? 'recepcion' : 'gestion';
-        return el('div', { class: 't-person' }, el('div', {}, el('strong', { text: p.name }), el('div', { class: 't-soft', text: `${p.email} · ${ROLES[p.role]}` })),
-          el('div', { class: 't-row' }, el('span', { class: 'g-badge g-badge-' + (p.active ? 'active' : 'closed'), text: p.active ? 'Con acceso' : 'Sin acceso' }), p.active && mail,
-            p.active && change(other === 'gestion' ? 'Pasar a gestión' : 'Pasar a recepción', { role: other }, `¿Cambiar el perfil de ${p.name} a «${ROLES[other]}»?`),
-            change(p.active ? 'Quitar acceso' : 'Devolver acceso', { active: !p.active }, p.active ? `¿Quitar el acceso a ${p.name}?` : `¿Devolver el acceso a ${p.name}?`)));
+        return el('div', { class: 't-person' }, el('div', {}, el('strong', { text: p.name }), el('div', { class: 't-soft', text: `${p.email} · ${ROLES[p.role]}${p.nexus ? ' · Usa su contraseña de Nexus' : p.mesachef ? ' · Usa su contraseña de MesaChef' : ''}` })),
+          el('div', { class: 't-row' }, el('span', { class: 'g-badge g-badge-' + (p.active ? 'active' : 'closed'), text: p.active ? 'Con acceso' : 'Sin acceso' }), p.active && !p.nexus && !p.mesachef && mail,
+            p.active && !p.mesachef && change(other === 'gestion' ? 'Pasar a gestión' : 'Pasar a recepción', { role: other }, `¿Cambiar el perfil de ${p.name} a «${ROLES[other]}»?`),
+            (p.active || !p.mesachef) && change(p.active ? 'Quitar acceso' : 'Devolver acceso', { active: !p.active }, p.active ? `¿Quitar el acceso a ${p.name}?` : `¿Devolver el acceso a ${p.name}?`)));
       }) : [el('p', { class: 't-soft', text: 'Todavía no has dado acceso a nadie más.' })]));
+      const give = (p, role, text) => { const b = el('button', { type: 'button', class: 't-table-button', text, onclick: () => { if (window.confirm(`¿Dar acceso a ${p.name}?\n\n${ROLES[role]}`)) busy(b, err, async () => { await api('guardarPersona', { uid: p.uid, name: p.name, email: p.email, role, active: true }); await load(); notice(`${p.name} ya puede entrar con su contraseña de Nexus.`); }); } }); return b; };
+      const group = people => (people.length ? [el('h3', { text: 'Usuarios de Nexus con Guadiana' }), el('p', { class: 't-soft', text: 'Entran con su correo y su contraseña de Nexus: no reciben ningún correo.' }),
+        ...people.map(p => el('div', { class: 't-person' }, el('div', {}, el('strong', { text: p.name }), el('div', { class: 't-soft', text: p.email })),
+          el('div', { class: 't-row' }, p.boss ? el('span', { class: 'g-badge g-badge-active', text: 'Gestión: entra siempre' }) : [el('span', { class: 'g-badge g-badge-closed', text: 'Sin acceso' }), give(p, 'recepcion', 'Dar acceso de recepción'), give(p, 'gestion', 'Dar acceso de gestión')])))] : []);
+      others.replaceChildren(...group(nexus));
     };
-    view.replaceChildren(el('h2', { text: 'Personal con acceso' }), el('p', { class: 't-soft', text: 'Estas cuentas solo sirven para la tienda: no abren Nexus Groups. Cada persona elige su contraseña desde el correo que recibe.' }),
-      el('form', { class: 't-grid', novalidate: true, onsubmit: e => { e.preventDefault(); busy(add, err, async () => {
+    view.replaceChildren(el('h2', { text: 'Personal con acceso' }), err, el('p', { class: 't-soft', text: 'Tener acceso a la tienda no abre Nexus Groups. A las cuentas de MesaChef se les da permiso en Control Total de Nexus.' }),
+      list, others, el('h3', { style: 'margin-top:26px', text: 'Añadir a alguien que no usa Nexus' }), el('p', { class: 't-soft', text: 'Recibirá un correo para elegir su contraseña.' }),
+      el('form', { class: 't-grid', style: 'margin-top:12px', novalidate: true, onsubmit: e => { e.preventDefault(); busy(add, err, async () => {
         const r = await api('guardarPersona', { name: name.value, email: email.value, role: role.value, active: true });
         await load();
+        if (r.hasPassword) { notice(`Acceso creado. ${r.email} entra con su contraseña de Nexus.`); name.value = email.value = ''; return; }
         await passwordMail(r.email).catch(() => { throw new Error('Acceso creado, pero no se pudo enviar el correo. Pulsa «Enviar correo de contraseña».'); });
         notice(`Acceso creado. ${r.email} recibirá un correo para elegir su contraseña.`); name.value = email.value = '';
-      }); } }, field('Nombre', name, 'Una persona, o «Recepción» si comparten cuenta.'), field('Correo', email), field('Perfil', role), el('div', {}, add)), err, list);
+      }); } }, field('Nombre', name, 'Una persona, o «Recepción» si comparten cuenta.'), field('Correo', email), field('Perfil', role), el('div', {}, add)));
     load().catch(e => { err.textContent = e.message; });
   }
 
@@ -452,11 +461,13 @@ window.TIENDA_FIREBASE = { apiKey: "AIzaSyCqJsgkASst482SmtLV8x70qajtsay6PGY", au
     const err = el('p', { class: 't-error', role: 'alert', text: message || '' }), go = el('button', { class: 'g-button g-primary', text: 'Entrar' });
     const forgot = el('button', { type: 'button', class: 't-table-button', text: 'No recuerdo mi contraseña', onclick: () => busy(forgot, err, async () => {
       if (!email.value.trim()) throw new Error('Escribe primero tu correo.');
-      await firebase.auth().sendPasswordResetEmail(email.value.trim()).catch(e => { if (e.code !== 'auth/user-not-found') throw new Error('No se pudo enviar el correo. Revisa la dirección.'); });
+      for (const a of sessions) await a.sendPasswordResetEmail(email.value.trim()).catch(e => { if (e.code !== 'auth/user-not-found') throw new Error('No se pudo enviar el correo. Revisa la dirección.'); });
       notice('Si ese correo tiene acceso, recibirá un mensaje para elegir una contraseña nueva.');
     }) });
     $('view').replaceChildren(el('form', { class: 't-login', onsubmit: e => { e.preventDefault(); busy(go, err, async () => {
-      try { await firebase.auth().signInWithEmailAndPassword(email.value.trim(), pass.value); notice(''); }
+      // Primero la cuenta de Nexus o de la tienda; si no existe con esa contraseña, la de MesaChef.
+      const enter = a => a.signInWithEmailAndPassword(email.value.trim(), pass.value);
+      try { await enter(sessions[0]).catch(x => { if (/too-many|network/.test(x.code)) throw x; return enter(sessions[1]); }); notice(''); }
       catch (x) { throw new Error(x.code === 'auth/too-many-requests' ? 'Demasiados intentos. Espera unos minutos.' : x.code === 'auth/network-request-failed' ? 'No hay conexión.' : 'El correo o la contraseña no son correctos.'); }
     }); } }, el('h2', { text: 'Entrar' }), field('Correo', email), field('Contraseña', pass), err, go, forgot));
   }
@@ -468,8 +479,13 @@ window.TIENDA_FIREBASE = { apiKey: "AIzaSyCqJsgkASst482SmtLV8x70qajtsay6PGY", au
   }
   firebase.initializeApp(window.TIENDA_FIREBASE);
   const auth = firebase.auth();
-  auth.languageCode = 'es';
-  $('salir').addEventListener('click', () => auth.signOut());
+  sessions.push(auth, firebase.initializeApp(window.TIENDA_MESACHEF, 'mesachef').auth());
+  sessions.forEach(a => { a.languageCode = 'es'; });
+  $('salir').addEventListener('click', () => sessions.forEach(a => a.signOut()));
   // La sesión dura hasta cerrar el navegador: los ordenadores de recepción se comparten.
-  auth.setPersistence(firebase.auth.Auth.Persistence.SESSION).catch(() => {}).then(() => auth.onAuthStateChanged(user => { if (user) start(); else login(); }));
+  const known = new Map(); // hasta que las dos respondan no se sabe si hay sesión
+  sessions.forEach(a => a.setPersistence(firebase.auth.Auth.Persistence.SESSION).catch(() => {}).then(() => a.onAuthStateChanged(user => {
+    known.set(a, user);
+    if (user) start(); else if (known.size === sessions.length && ![...known.values()].some(Boolean)) login();
+  })));
 })();
