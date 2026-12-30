@@ -76,6 +76,10 @@ button:disabled { cursor:default; }
 dialog { border:0; padding:0; color:inherit; background:#fff; border-radius:16px; width:min(100% - 24px,560px); max-height:calc(100dvh - 32px); overflow:auto; }
 dialog::backdrop { background:rgba(7,40,27,.55); }
 dialog .pic { border-radius:0; aspect-ratio:2/1; }
+dialog .pic:has(img) { aspect-ratio:auto; }
+.sheet form + div { margin-top:26px; }
+.sheet form + div h3 { margin-bottom:6px; }
+dialog .pic img { height:auto; }
 .sheet { padding:24px; }
 .sheet h2 { font-size:1.6rem; padding-right:30px; }
 .sheet h3 { font:700 1rem/1.4 system-ui,sans-serif; }
@@ -122,7 +126,7 @@ footer .wrap { display:flex; justify-content:space-between; flex-wrap:wrap; gap:
 .page-bono .top { background:#fff; }
 .gift-hello { font:700 clamp(1.7rem,5vw,2.4rem)/1.15 var(--serif); color:var(--green); text-align:center; text-wrap:balance; margin:0 0 24px; overflow-wrap:anywhere; }
 .gift-hello.off { color:var(--ko); }
-.gift { border-radius:22px; overflow:hidden; background:#fff; box-shadow:0 14px 40px rgba(60,45,5,.16); margin-bottom:22px; }
+article.gift { border-radius:22px; overflow:hidden; background:#fff; box-shadow:0 14px 40px rgba(60,45,5,.16); margin-bottom:22px; }
 .gift-front { background:var(--green); color:#fff; border-bottom:8px solid var(--gold); padding:44px 32px 36px; text-align:center; }
 .page-bono .gift h1 { color:#fff; font-size:clamp(2.2rem,8vw,3.5rem); margin:10px 0 0; overflow-wrap:anywhere; }
 .gift-hotel { margin:0; font-size:.95rem; color:#dcebe2; }

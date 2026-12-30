@@ -162,6 +162,11 @@ window.TIENDA_FIREBASE = { apiKey: "AIzaSyCqJsgkASst482SmtLV8x70qajtsay6PGY", au
   }
 
   // ───────────── Bonos en venta ─────────────
+  const shopLink = p => 'https://tienda.hotelguadiana.es/?bono=' + encodeURIComponent(p.id);
+  async function copyLink(p) {
+    try { await navigator.clipboard.writeText(shopLink(p)); notice(`Enlace de «${p.name}» copiado. Pégalo en un correo o en WhatsApp.`); }
+    catch (_) { window.prompt('Copia este enlace:', shopLink(p)); }
+  }
   function viewProducts(view) {
     const { products, me } = state.data;
     const head = el('div', { class: 't-head' }, el('h2', { text: 'Bonos en venta' }), me.canManage && button('Nuevo bono', () => editProduct({ type: 'experiencia', validityMonths: 12, includes: [], visible: false, stock: null, order: products.length ? Math.min(9999, Math.max(...products.map(p => p.order)) + 10) : 10 }), 'g-primary'));
@@ -173,9 +178,11 @@ window.TIENDA_FIREBASE = { apiKey: "AIzaSyCqJsgkASst482SmtLV8x70qajtsay6PGY", au
     const today = hoy();
     view.replaceChildren(head, el('div', { class: 't-products' }, products.map(p => {
       const st = !p.visible ? ['Oculto', 'closed'] : !p.conditions ? ['Faltan condiciones', 'bad'] : p.stock != null && p.sold >= p.stock ? ['Agotado', 'bad'] : (p.saleTo && p.saleTo < today) || (p.expiresOn && p.expiresOn < today) ? ['Venta terminada', 'bad'] : p.saleFrom && p.saleFrom > today ? ['Desde el ' + fecha(p.saleFrom), 'draft'] : ['A la venta', 'active'];
-      return el(me.canManage ? 'button' : 'div', { type: me.canManage ? 'button' : null, class: 't-product', onclick: me.canManage ? () => editProduct(p) : null }, thumb(p),
+      return el('div', { class: 't-product-box' }, el(me.canManage ? 'button' : 'div', { type: me.canManage ? 'button' : null, class: 't-product', onclick: me.canManage ? () => editProduct(p) : null }, thumb(p),
         el('div', {}, el('strong', { text: p.name }), el('span', { text: (p.type === 'libre' ? `De ${euros(p.minCents)} a ${euros(p.maxCents)}` : euros(p.priceCents)) + (p.category ? ' · ' + p.category : '') }),
-          el('span', { text: `Vendidos: ${p.sold || 0}${p.stock != null ? ' de ' + p.stock : ''}` }), el('div', {}, el('span', { class: 'g-badge g-badge-' + st[1], text: st[0] }))));
+          el('span', { text: `Vendidos: ${p.sold || 0}${p.stock != null ? ' de ' + p.stock : ''}` }), el('div', {}, el('span', { class: 'g-badge g-badge-' + st[1], text: st[0] })))),
+        p.visible && el('div', { class: 't-product-links' }, el('button', { type: 'button', class: 't-table-button', text: 'Copiar enlace', 'aria-label': 'Copiar enlace de ' + p.name, onclick: () => copyLink(p) }),
+          el('a', { class: 't-table-button', href: 'https://wa.me/?text=' + encodeURIComponent(`${p.name} · Sercotel Guadiana\n${shopLink(p)}`), target: '_blank', rel: 'noopener', text: 'Enviar por WhatsApp' })));
     })));
   }
 
@@ -193,6 +200,21 @@ window.TIENDA_FIREBASE = { apiKey: "AIzaSyCqJsgkASst482SmtLV8x70qajtsay6PGY", au
     throw new Error('La foto es demasiado compleja. Prueba con otra.');
   }
 
+  /** Condiciones propuestas según el tipo de bono. Son un punto de partida: se pueden cambiar y solo valen al guardar. */
+  const DESISTIR = 'Puede desistir de la compra en 14 días naturales con el botón «Desistir del contrato aquí» de la web o escribiendo a info@hotelguadiana.es. Después no es reembolsable ni canjeable por dinero.';
+  const PORTADOR = 'Puede usarlo quien presente el código. Guárdelo como si fuera dinero.';
+  const TERMS = {
+    dinero: ['Vale por el importe indicado, para usar en los servicios de Sercotel Guadiana.', 'Se puede usar en varias veces: el saldo que quede se conserva hasta la caducidad.', 'Si el gasto supera el saldo, la diferencia se paga en el hotel.',
+      'Reserva previa en el 926 22 33 13, según disponibilidad.', PORTADOR, DESISTIR],
+    servicio: ['Válido solo para los servicios indicados en el bono.', 'Se usa de una sola vez. No se puede fraccionar.', 'Reserva previa obligatoria en el 926 22 33 13, según disponibilidad, indicando el código del bono.',
+      'No incluye desplazamientos ni extras. Consulte suplementos por niños o tercera persona.', PORTADOR, DESISTIR]
+  };
+  const suggested = (type, day) => {
+    const list = [...TERMS[type === 'experiencia' ? 'servicio' : 'dinero']];
+    if (day) list[list.length - 1] = `Válido únicamente el ${fecha(day)}. Al ser un servicio con fecha concreta, no hay derecho de desistimiento: no se admiten cancelaciones ni devoluciones.`;
+    return list.map((x, i) => `${i + 1}. ${x}`).join('\n');
+  };
+
   function editProduct(p) {
     const d = $('dialogo'), sold = p.sold || 0;
     const inp = (type, value, extra) => el('input', { type, value: value == null ? '' : value, ...extra });
@@ -201,7 +223,7 @@ window.TIENDA_FIREBASE = { apiKey: "AIzaSyCqJsgkASst482SmtLV8x70qajtsay6PGY", au
       type: el('select', {}, [['experiencia', 'Experiencia (se usa entera)'], ['importe', 'Importe fijo (con saldo)'], ['libre', 'Importe libre (lo elige el cliente)']].map(([v, t]) => el('option', { value: v, text: t }))),
       name: inp('text', p.name, { maxlength: 80, required: true }), category: inp('text', p.category, { maxlength: 40, list: 't-categorias' }),
       price: inp('text', deCentimos(p.priceCents), { inputmode: 'decimal' }), min: inp('text', deCentimos(p.minCents), { inputmode: 'decimal' }), max: inp('text', deCentimos(p.maxCents), { inputmode: 'decimal' }),
-      short: inp('text', p.short, { maxlength: 160 }), description: area(p.description, 4, 2000), includes: area((p.includes || []).join('\n'), 4, 1500), conditions: area(p.conditions, 6, 2000),
+      short: inp('text', p.short, { maxlength: 160 }), description: area(p.description, 4, 2000), includes: area((p.includes || []).join('\n'), 4, 1500), conditions: area(p.conditions || suggested(p.type), 12, 2000),
       mode: el('select', {}, el('option', { value: 'meses', text: 'Meses desde la compra' }), el('option', { value: 'fecha', text: 'Una fecha fija' })),
       months: inp('number', p.validityMonths || 12, { min: 1, max: 60 }), expires: inp('date', p.expiresOn),
       stock: inp('number', p.stock, { min: sold, step: 1, placeholder: 'Sin límite' }), from: inp('date', p.saleFrom), to: inp('date', p.saleTo), order: inp('number', p.order == null ? 100 : p.order, { min: 0, max: 9999 }),
@@ -216,7 +238,19 @@ window.TIENDA_FIREBASE = { apiKey: "AIzaSyCqJsgkASst482SmtLV8x70qajtsay6PGY", au
     file.addEventListener('change', async () => { if (!file.files[0]) return; err.textContent = ''; try { photo = await shrink(file.files[0]); removed = false; showPhoto(); } catch (e) { err.textContent = e.message; } });
     const priceF = field('Precio (€)', f.price), minF = field('Importe mínimo (€)', f.min), maxF = field('Importe máximo (€)', f.max), monthsF = field('Meses', f.months), expiresF = field('Caduca el', f.expires);
     const sync = () => { const libre = f.type.value === 'libre'; priceF.hidden = libre; minF.hidden = maxF.hidden = !libre; monthsF.hidden = f.mode.value !== 'meses'; expiresF.hidden = f.mode.value !== 'fecha'; };
-    f.type.addEventListener('change', sync); f.mode.addEventListener('change', sync);
+    // Si el texto sigue siendo el propuesto, cambia con el tipo; lo que haya escrito el hotel no se toca.
+    let proposal = p.conditions ? '' : f.conditions.value;
+    const hint = el('p', { class: 't-soft' }), propose = text => { f.conditions.value = proposal = text; tell(); };
+    const tell = () => { hint.textContent = f.conditions.value === proposal ? 'Texto propuesto según el tipo de bono. Revísalo y cámbialo si hace falta: se aplica al pulsar Guardar.' : ''; };
+    const replace = text => { if (!f.conditions.value.trim() || f.conditions.value === proposal || window.confirm('¿Cambiar las condiciones escritas por el texto propuesto?')) propose(text); };
+    const restore = el('button', { type: 'button', class: 't-table-button', text: 'Poner el texto propuesto', onclick: () => replace(suggested(f.type.value)) });
+    const dated = el('button', { type: 'button', class: 't-table-button', text: 'Es un servicio de un día concreto', onclick: () => { if (!f.expires.value) { err.textContent = 'Elige primero el día en «Caduca el».'; return; } err.textContent = ''; replace(suggested('experiencia', f.expires.value)); } });
+    const syncTerms = () => { dated.hidden = f.type.value !== 'experiencia' || f.mode.value !== 'fecha'; };
+    f.conditions.addEventListener('input', tell);
+    f.type.addEventListener('change', () => { if (f.conditions.value === proposal) propose(suggested(f.type.value)); });
+    f.expires.addEventListener('change', () => { if (f.conditions.value === proposal && /^6\. Válido únicamente/m.test(proposal)) propose(suggested(f.type.value, f.expires.value)); });
+    f.mode.addEventListener('change', () => { if (f.conditions.value === proposal && f.mode.value !== 'fecha') propose(suggested(f.type.value)); });
+    f.type.addEventListener('change', sync); f.mode.addEventListener('change', sync); f.type.addEventListener('change', syncTerms); f.mode.addEventListener('change', syncTerms);
     const save = el('button', { class: 'g-button t-ok', text: 'Guardar' });
     const submit = () => busy(save, err, async () => {
       const type = f.type.value, money = (input, label) => { const c = aCentimos(input.value); if (!Number.isFinite(c)) throw new Error(`${label}: escribe un importe, por ejemplo 45 o 45,50.`); return c; };
@@ -238,13 +272,13 @@ window.TIENDA_FIREBASE = { apiKey: "AIzaSyCqJsgkASst482SmtLV8x70qajtsay6PGY", au
       el('div', { class: 't-grid' }, field('Nombre', f.name), field('Tipo', f.type), field('Categoría', f.category, 'Agrupa los bonos en la tienda.'), priceF, minF, maxF),
       el('datalist', { id: 't-categorias' }, [...new Set(state.data.products.map(x => x.category).filter(Boolean))].map(c => el('option', { value: c }))),
       el('div', { class: 't-photo' }, preview, el('div', {}, field('Foto', file, 'Mejor apaisada. Se reduce sola.'), p.imageId ? el('button', { type: 'button', class: 't-table-button', text: 'Quitar la foto', onclick: () => { photo = null; removed = true; file.value = ''; showPhoto(); } }) : null)),
-      field('Frase corta', f.short), field('Descripción', f.description), field('Qué incluye', f.includes, 'Una cosa por línea.'), field('Condiciones de este bono (obligatorias)', f.conditions, 'El cliente tiene que leerlas y aceptarlas para pagar, y quedan guardadas en su bono. Pon aquí todo: reserva previa, días no válidos, caducidad, cambios y devoluciones.'),
+      field('Frase corta', f.short), field('Descripción', f.description), field('Qué incluye', f.includes, 'Una cosa por línea.'), field('Condiciones de este bono (obligatorias)', f.conditions, 'El cliente tiene que leerlas y aceptarlas para pagar, y quedan guardadas en su bono. La caducidad se añade sola.'), el('div', {}, hint, el('div', { class: 't-row' }, restore, dated)),
       el('div', { class: 't-grid' }, field('Caducidad', f.mode), monthsF, expiresF, field('Unidades a la venta', f.stock, sold ? `Ya vendidas: ${sold}` : 'Vacío = sin límite')),
       el('div', { class: 't-grid' }, field('Vender desde', f.from, 'Opcional'), field('Vender hasta', f.to, 'Opcional'), field('Orden', f.order, 'Los números bajos salen primero.')),
       el('label', { class: 't-check' }, f.visible, 'Visible en la tienda'),
       sold ? el('p', { class: 't-soft', text: 'Los cambios valen para las ventas nuevas. Los bonos ya vendidos conservan su precio, contenido, caducidad y las condiciones que aceptó el cliente.' }) : null,
       err, el('div', { class: 't-actions' }, el('div', {}, remove), el('div', {}, button('Cancelar', () => d.close()), save))));
-    sync(); showPhoto(); d.showModal(); d.scrollTop = 0;
+    sync(); syncTerms(); tell(); showPhoto(); d.showModal(); d.scrollTop = 0;
   }
 
   // ───────────── Ventas ─────────────

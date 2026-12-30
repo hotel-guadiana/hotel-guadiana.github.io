@@ -179,9 +179,18 @@
   document.querySelectorAll('dialog').forEach(function (d) { d.addEventListener('click', function (e) { if (e.target === d) d.close(); }); });
   badge(); result();
   $('abrir-carrito').disabled = true;
+  /* Enlace directo a un bono: ?bono=IDENTIFICADOR abre su ficha. */
+  function direct() {
+    var id = new URLSearchParams(location.search).get('bono');
+    if (!id) return;
+    var p = find(id);
+    if (p) openProduct(p);
+    else $('catalogo').before(el('p', { class: 'notice', text: 'El bono de ese enlace ya no está disponible. Estos son los que hay ahora.' }));
+  }
   T.catalogo().then(function (c) {
     shop = c; $('abrir-carrito').disabled = false; renderCatalog();
     if (!c.open) $('catalogo').before(el('p', { class: 'notice', text: c.test ? 'Tienda en pruebas: todavía no se puede comprar.' : 'La tienda está cerrada en este momento. Puedes ver los bonos, pero no comprarlos.' }));
+    direct();
   }).catch(function () {
     $('catalogo').setAttribute('aria-busy', 'false');
     $('catalogo').replaceChildren(el('p', { text: 'No hemos podido cargar los bonos. Comprueba tu conexión y vuelve a intentarlo.' }), el('button', { type: 'button', class: 'secondary', text: 'Reintentar', onclick: function () { location.reload(); } }));
