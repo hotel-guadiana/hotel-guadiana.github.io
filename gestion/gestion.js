@@ -219,8 +219,22 @@ window.TIENDA_MESACHEF = { apiKey: "AIzaSyAXv_wKD48EFDe8FBQ-6m0XGUNoxSRiTJY", au
     servicio: ['Válido solo para los servicios indicados en el bono.', 'Se usa de una sola vez. No se puede fraccionar.', 'Para canjearlo hay que llamar o escribir por WhatsApp al 926 22 33 13, o mandar un correo a info@hotelguadiana.es, decir que se desea utilizar el bono para la reserva e indicar su código. Reserva previa obligatoria, según disponibilidad.',
       'No incluye desplazamientos ni extras. Consulte suplementos por niños o tercera persona.', CANCELAR, PORTADOR, DESISTIR]
   };
-  const suggested = (type, day) => {
-    const list = TERMS[type === 'experiencia' ? 'servicio' : 'dinero'].filter(x => !day || x !== CANCELAR);
+  /** El plazo de cancelación vive en las condiciones, que es lo que acepta el cliente: de ahí se lee y ahí se escribe. */
+  const CANCEL_LINE = /^(\d+\. )?(?:Puede cancelar su reserva|Una vez confirmada la reserva, no se puede cancelar).*$/m;
+  const cancelText = (mode, n) => (mode === 'horas' || mode === 'dias'
+    ? `Puede cancelar su reserva hasta ${n} ${mode === 'horas' ? (n === 1 ? 'hora' : 'horas') : (n === 1 ? 'día' : 'días')} antes. Si no la cancela en ese plazo, el bono se dará por consumido.`
+    : mode === 'no' ? 'Una vez confirmada la reserva, no se puede cancelar. Si no se presenta, el bono se dará por consumido.' : CANCELAR);
+  const readCancel = text => {
+    const line = (String(text).match(CANCEL_LINE) || [''])[0], m = /hasta (\d+) (hora|día)/.exec(line);
+    return m ? [m[2] === 'hora' ? 'horas' : 'dias', Number(m[1])] : /no se puede cancelar/.test(line) ? ['no', 0] : ['reservar', 0];
+  };
+  function writeCancel(text, sentence) {
+    if (CANCEL_LINE.test(text)) return text.replace(CANCEL_LINE, (_, number) => (number || '') + sentence);
+    const last = Math.max(0, ...[...text.matchAll(/^(\d+)\. /gm)].map(m => Number(m[1])));
+    return (text.trim() ? text.trim() + '\n' : '') + (last || !text.trim() ? `${last + 1}. ` : '') + sentence;
+  }
+  const suggested = (type, day, cancel = CANCELAR) => {
+    const list = TERMS[type === 'experiencia' ? 'servicio' : 'dinero'].filter(x => !day || x !== CANCELAR).map(x => (x === CANCELAR ? cancel : x));
     if (day) list[list.length - 1] = `Válido únicamente el ${fecha(day)}. Al ser un servicio con fecha concreta, no hay derecho de desistimiento: no se admiten cancelaciones ni devoluciones. Si no se usa ese día, el bono se dará por consumido.`;
     return list.map((x, i) => `${i + 1}. ${x}`).join('\n');
   };
@@ -249,20 +263,39 @@ window.TIENDA_MESACHEF = { apiKey: "AIzaSyAXv_wKD48EFDe8FBQ-6m0XGUNoxSRiTJY", au
     const priceF = field('Precio (€)', f.price), minF = field('Importe mínimo (€)', f.min), maxF = field('Importe máximo (€)', f.max), monthsF = field('Meses', f.months), expiresF = field('Caduca el', f.expires);
     const sync = () => { const libre = f.type.value === 'libre'; priceF.hidden = libre; minF.hidden = maxF.hidden = !libre; monthsF.hidden = f.mode.value !== 'meses'; expiresF.hidden = f.mode.value !== 'fecha'; };
     // Si el texto sigue siendo el propuesto, cambia con el tipo; lo que haya escrito el hotel no se toca.
+    const [cancelMode, cancelN] = readCancel(f.conditions.value);
+    const cMode = el('select', {}, [['reservar', 'Se le indica al reservar'], ['horas', 'Horas antes de la reserva'], ['dias', 'Días antes de la reserva'], ['no', 'No se puede cancelar']].map(([v, t]) => el('option', { value: v, text: t })));
+    const cNum = inp('number', cancelN || null, { min: 1, max: 365, step: 1 }), cNumF = field('Cantidad', cNum);
+    const cancelF = el('div', { class: 't-grid' }, field('Hasta cuándo puede cancelar la reserva', cMode, 'Se escribe solo en las condiciones de este bono.'), cNumF);
+    cMode.value = cancelMode;
+    const timed = () => cMode.value === 'horas' || cMode.value === 'dias', syncCancel = () => { cNumF.hidden = !timed(); };
+    const cancelNow = () => cancelText(cMode.value, Number(cNum.value)), draft = (type, day) => suggested(type, day, cancelNow());
     let proposal = p.conditions ? '' : f.conditions.value;
     const hint = el('p', { class: 't-soft' }), propose = text => { f.conditions.value = proposal = text; tell(); };
-    const tell = () => { hint.textContent = f.conditions.value === proposal ? 'Texto propuesto según el tipo de bono. Revísalo y cámbialo si hace falta: se aplica al pulsar Guardar.' : ''; };
+    const tell = () => { cancelF.hidden = /Válido únicamente el/.test(f.conditions.value); hint.textContent = f.conditions.value === proposal ? 'Texto propuesto según el tipo de bono. Revísalo y cámbialo si hace falta: se aplica al pulsar Guardar.' : ''; };
     const replace = text => { if (!f.conditions.value.trim() || f.conditions.value === proposal || window.confirm('¿Cambiar las condiciones escritas por el texto propuesto?')) propose(text); };
-    const restore = el('button', { type: 'button', class: 't-table-button', text: 'Poner el texto propuesto', onclick: () => replace(suggested(f.type.value)) });
-    const dated = el('button', { type: 'button', class: 't-table-button', text: 'Es un servicio de un día concreto', onclick: () => { if (!f.expires.value) { err.textContent = 'Elige primero el día en «Caduca el».'; return; } err.textContent = ''; replace(suggested('experiencia', f.expires.value)); } });
+    const restore = el('button', { type: 'button', class: 't-table-button', text: 'Poner el texto propuesto', onclick: () => replace(draft(f.type.value)) });
+    const dated = el('button', { type: 'button', class: 't-table-button', text: 'Es un servicio de un día concreto', onclick: () => { if (!f.expires.value) { err.textContent = 'Elige primero el día en «Caduca el».'; return; } err.textContent = ''; replace(draft('experiencia', f.expires.value)); } });
     const syncTerms = () => { dated.hidden = f.type.value !== 'experiencia' || f.mode.value !== 'fecha'; };
     f.conditions.addEventListener('input', tell);
-    f.type.addEventListener('change', () => { if (f.conditions.value === proposal) propose(suggested(f.type.value)); });
-    f.expires.addEventListener('change', () => { if (f.conditions.value === proposal && /^\d+\. Válido únicamente/m.test(proposal)) propose(suggested(f.type.value, f.expires.value)); });
-    f.mode.addEventListener('change', () => { if (f.conditions.value === proposal && f.mode.value !== 'fecha') propose(suggested(f.type.value)); });
+    f.type.addEventListener('change', () => { if (f.conditions.value === proposal) propose(draft(f.type.value)); });
+    f.expires.addEventListener('change', () => { if (f.conditions.value === proposal && /^\d+\. Válido únicamente/m.test(proposal)) propose(draft(f.type.value, f.expires.value)); });
+    f.mode.addEventListener('change', () => { if (f.conditions.value === proposal && f.mode.value !== 'fecha') propose(draft(f.type.value)); });
     f.type.addEventListener('change', sync); f.mode.addEventListener('change', sync); f.type.addEventListener('change', syncTerms); f.mode.addEventListener('change', syncTerms);
+    const applyCancel = () => {
+      syncCancel();
+      if (timed() && !(Number.isInteger(Number(cNum.value)) && Number(cNum.value) >= 1)) return; // a medio escribir
+      const same = f.conditions.value === proposal;
+      f.conditions.value = writeCancel(f.conditions.value, cancelNow());
+      if (same) proposal = f.conditions.value;
+      tell();
+    };
+    cMode.addEventListener('change', () => { if (timed()) cNum.value = cMode.value === 'horas' ? 48 : 7; applyCancel(); });
+    cNum.addEventListener('input', applyCancel);
+    f.conditions.addEventListener('input', () => { const [m, n] = readCancel(f.conditions.value); cMode.value = m; if (n) cNum.value = n; syncCancel(); });
     const save = el('button', { class: 'g-button t-ok', text: 'Guardar' });
     const submit = () => busy(save, err, async () => {
+      if (!cancelF.hidden && timed() && !(Number.isInteger(Number(cNum.value)) && Number(cNum.value) >= 1 && Number(cNum.value) <= 365)) throw new Error('Escribe cuántas horas o días antes se puede cancelar la reserva.');
       const type = f.type.value, money = (input, label) => { const c = aCentimos(input.value); if (!Number.isFinite(c)) throw new Error(`${label}: escribe un importe, por ejemplo 45 o 45,50.`); return c; };
       const product = {
         id: p.id, type, name: f.name.value, category: f.category.value, short: f.short.value, description: f.description.value,
@@ -282,13 +315,13 @@ window.TIENDA_MESACHEF = { apiKey: "AIzaSyAXv_wKD48EFDe8FBQ-6m0XGUNoxSRiTJY", au
       el('div', { class: 't-grid' }, field('Nombre', f.name), field('Tipo', f.type), field('Categoría', f.category, 'Agrupa los bonos en la tienda.'), priceF, minF, maxF),
       el('datalist', { id: 't-categorias' }, [...new Set(state.data.products.map(x => x.category).filter(Boolean))].map(c => el('option', { value: c }))),
       el('div', { class: 't-photo' }, preview, el('div', {}, field('Foto', file, 'Mejor apaisada. Se reduce sola.'), p.imageId ? el('button', { type: 'button', class: 't-table-button', text: 'Quitar la foto', onclick: () => { photo = null; removed = true; file.value = ''; showPhoto(); } }) : null)),
-      field('Frase corta', f.short), field('Descripción', f.description), field('Qué incluye', f.includes, 'Una cosa por línea.'), field('Condiciones de este bono (obligatorias)', f.conditions, 'El cliente tiene que leerlas y aceptarlas para pagar, y quedan guardadas en su bono. La caducidad se añade sola.'), el('div', {}, hint, el('div', { class: 't-row' }, restore, dated)),
+      field('Frase corta', f.short), field('Descripción', f.description), field('Qué incluye', f.includes, 'Una cosa por línea.'), cancelF, field('Condiciones de este bono (obligatorias)', f.conditions, 'El cliente tiene que leerlas y aceptarlas para pagar, y quedan guardadas en su bono. La caducidad se añade sola.'), el('div', {}, hint, el('div', { class: 't-row' }, restore, dated)),
       el('div', { class: 't-grid' }, field('Caducidad', f.mode), monthsF, expiresF, field('Unidades a la venta', f.stock, sold ? `Ya vendidas: ${sold}` : 'Vacío = sin límite')),
       el('div', { class: 't-grid' }, field('Vender desde', f.from, 'Opcional'), field('Vender hasta', f.to, 'Opcional'), field('Orden', f.order, 'Los números bajos salen primero.')),
       el('label', { class: 't-check' }, f.visible, 'Visible en la tienda'),
       sold ? el('p', { class: 't-soft', text: 'Los cambios valen para las ventas nuevas. Los bonos ya vendidos conservan su precio, contenido, caducidad y las condiciones que aceptó el cliente.' }) : null,
       err, el('div', { class: 't-actions' }, el('div', {}, remove), el('div', {}, button('Cancelar', () => d.close()), save))));
-    sync(); syncTerms(); tell(); showPhoto(); d.showModal(); d.scrollTop = 0;
+    sync(); syncTerms(); syncCancel(); tell(); showPhoto(); d.showModal(); d.scrollTop = 0;
   }
 
   // ───────────── Ventas ─────────────
