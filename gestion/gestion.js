@@ -444,7 +444,7 @@ window.TIENDA_MESACHEF = { apiKey: "AIzaSyAXv_wKD48EFDe8FBQ-6m0XGUNoxSRiTJY", au
       }); } },
       el('div', {}, el('label', { class: 't-check' }, f.open, 'Tienda abierta al público'), el('small', { class: 'g-help', text: real ? 'Con esto marcado se cobra de verdad en el TPV de Guadiana.' : 'La tienda está en modo de pruebas: aunque la marques, solo pueden comprar los correos de prueba' + (state.data.testEmails.length ? ' (' + state.data.testEmails.join(', ') + ').' : '.') })),
       field('Título', f.title), field('Texto de bienvenida', f.intro), field('Devoluciones', f.refunds, 'Información general. Las condiciones que acepta el cliente se escriben en cada bono.'), field('Datos personales', f.privacy),
-      el('div', { class: 't-grid' }, field('Correo de contacto', f.contactEmail), field('Teléfono', f.contactPhone)), field('Avisar de cada venta a', f.notify, state.data.emailReady ? 'Hasta 5 correos, separados por comas.' : 'El envío de correos todavía no está configurado en el servidor.'), err, el('div', {}, save)));
+      el('div', { class: 't-grid' }, field('Correo de contacto', f.contactEmail), field('Teléfono', f.contactPhone)), field('Avisar de cada venta a', f.notify, 'Solo se avisa cuando el banco confirma el pago. Hasta 5 correos, separados por comas.' + (state.data.emailReady ? '' : ' El envío de correos todavía no está activado.')), err, el('div', {}, save)));
   }
 
   // ───────────── General ─────────────
