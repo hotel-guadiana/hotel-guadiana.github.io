@@ -142,7 +142,7 @@
         document.body.append(f); f.submit();
       }).catch(function (x) { err.textContent = x.message; pay.disabled = false; pay.textContent = label; });
     } }, field('Nombre y apellidos', name), field('Email', email, 'Revísalo bien: es donde queda registrada tu compra.'),
-      terms,
+      terms, el('p', { class: 'muted small', text: 'Si tienes derecho a desistir, puedes hacerlo durante 14 días naturales con el botón «Desistir del contrato aquí», al pie de esta web. No se aplica a los servicios con fecha concreta.' }),
       err, pay, el('p', { class: 'muted small', text: 'Pago seguro con Redsys' })));
   }
 
@@ -165,7 +165,7 @@
             el('p', { text: o.emailSent ? 'Te hemos enviado ' + (o.vouchers.length > 1 ? 'los bonos' : 'el bono') + ' a ' + o.email + '. También puedes ' + (o.vouchers.length > 1 ? 'abrirlos' : 'abrirlo') + ' aquí:' : 'Abre y guarda ' + (o.vouchers.length > 1 ? 'cada bono: son tus justificantes.' : 'tu bono: es tu justificante.') }),
             el('ul', { class: 'result' }, o.vouchers.map(function (v) {
               return el('li', {}, el('span', {}, el('strong', { text: v.name }), v.to && ' para ' + v.to, el('br'), el('span', { text: v.code })), el('a', { class: 'secondary', href: 'bono.html#' + v.code, target: '_blank', rel: 'noopener', text: 'Ver bono' }));
-            })), el('p', { class: 'small', text: 'Pedido ' + pedido }));
+            })), el('p', { class: 'small' }, 'Pedido ' + pedido + ' · ', el('a', { href: 'desistir.html#' + pedido, text: 'Desistir del contrato aquí' })));
         } else retry();
       }).catch(retry);
       function retry() {

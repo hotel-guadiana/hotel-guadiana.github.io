@@ -108,3 +108,5 @@ img, video { display: block; max-width: 100%; }
   .g-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .g-detail-body { padding-inline: 16px; }
 }
+.t-withdrawal { display: grid; gap: 10px; margin-top: 18px; padding: 18px 20px; border: 1px solid #dbe4ee; border-radius: 16px; }
+.t-withdrawal .t-head { margin: 0; }

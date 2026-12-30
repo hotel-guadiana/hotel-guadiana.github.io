@@ -110,6 +110,12 @@ details[open] summary { margin-bottom:10px; }
 footer { background:var(--green); color:#fff; font-size:.92rem; }
 footer .wrap { display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px 40px; padding:26px 0 18px; }
 
+.withdraw { display:inline-block; border:1.5px solid #fff; border-radius:8px; padding:8px 14px; color:#fff; font-weight:600; text-decoration:none; }
+.withdraw:hover { background:var(--green-dark); }
+.page-desistir form,.receipt { background:#fff; border-radius:14px; padding:24px; margin-top:20px; }
+.receipt dt { color:var(--muted); font-size:.9rem; }
+.receipt dd { margin:0 0 12px; font-weight:600; overflow-wrap:anywhere; }
+
 .page-bono main { padding:36px 0 60px; }
 .page-bono h1 { font-size:2rem; color:var(--green); margin-bottom:12px; }
 .page-bono { background:#fbf6e9; }

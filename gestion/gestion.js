@@ -111,7 +111,7 @@ window.TIENDA_FIREBASE = { apiKey: "AIzaSyCqJsgkASst482SmtLV8x70qajtsay6PGY", au
     } catch (_) { stopCamera(); notice('No se puede usar la cámara. Escribe el código.', true); }
   }
 
-  const MOVES = { canje: 'Canje', deshacer: 'Canje deshecho', caducidad: 'Cambio de caducidad', anulacion: 'Anulado', devolucion: 'Dinero devuelto al cliente' };
+  const MOVES = { canje: 'Canje', deshacer: 'Canje deshecho', caducidad: 'Cambio de caducidad', anulacion: 'Anulado', devolucion: 'Dinero devuelto al cliente', desistimiento: 'Anulado por desistimiento' };
   function voucherCard(v, changed) {
     const me = state.data.me, box = el('article', { class: 't-voucher' + (v.statusNow === 'ACTIVO' ? '' : ' is-bad') });
     const err = el('p', { class: 't-error', role: 'alert' });
@@ -119,7 +119,8 @@ window.TIENDA_FIREBASE = { apiKey: "AIzaSyCqJsgkASst482SmtLV8x70qajtsay6PGY", au
     const run = (b, action, data) => busy(b, err, async () => update(await api(action, { code: v.code, ...data })));
     const single = v.type === 'experiencia';
     const actions = el('div', { class: 't-row' });
-    if (v.statusNow === 'ACTIVO' && me.canRedeem) {
+    if (v.withdrawal) err.textContent = 'El cliente ha pedido desistir de esta compra. No lo canjees: avisa a gestión.';
+    else if (v.statusNow === 'ACTIVO' && me.canRedeem) {
       // Una misma petición no descuenta dos veces aunque se repita por un corte de conexión.
       const request = nuevoId();
       const amount = el('input', { type: 'text', inputmode: 'decimal', value: single ? '' : deCentimos(v.remainingCents) });
@@ -317,6 +318,37 @@ window.TIENDA_FIREBASE = { apiKey: "AIzaSyCqJsgkASst482SmtLV8x70qajtsay6PGY", au
     try { state.voucher = await api('buscarBono', { code }); show('canjear'); window.scrollTo({ top: 0 }); } catch (e) { notice(e.message, true); }
   }
 
+  // ───────────── Desistimientos ─────────────
+  const RECEIPT = { ENVIADO: 'Acuse enviado', ERROR: 'Acuse NO enviado', NO_CONFIGURADO: 'Acuse sin enviar: falta activar el correo' };
+  const WSTATE = { PENDIENTE: ['Pendiente', 'draft'], DEVUELTO: ['Devuelto', 'active'], RECHAZADO: ['No procede', 'closed'] };
+  function viewWithdrawals(view) {
+    const err = el('p', { class: 't-error', role: 'alert' }), out = el('div', {}, el('p', { class: 't-soft', text: 'Cargando…' }));
+    const load = async () => {
+      const { list } = await api('desistimientos');
+      out.replaceChildren(...(list.length ? list.map(w => {
+        const amount = w.vouchers.filter(v => v.status === 'ACTIVO').reduce((s, v) => s + v.remainingCents, 0), used = w.vouchers.some(v => v.remainingCents < v.valueCents);
+        const act = (text, cls, ask, data) => { const b = button(text, () => { const extra = ask(); if (extra) busy(b, err, async () => { await api('resolverDesistimiento', { id: w.id, ...data, ...extra }); state.sales = null; state.voucher = null; await reload(); }); }, cls); return b; };
+        const again = el('button', { type: 'button', class: 't-table-button', text: 'Enviar acuse', onclick: () => busy(again, err, async () => { await api('reenviarAcuse', { id: w.id }); await load(); notice('Acuse enviado a ' + w.email + '.'); }) });
+        const pending = w.status === 'PENDIENTE';
+        return el('article', { class: 't-withdrawal' },
+          el('div', { class: 't-head' }, el('h3', { text: `${w.name} · ${w.contract}` }), el('span', { class: 'g-badge g-badge-' + WSTATE[w.status][1], text: WSTATE[w.status][0] })),
+          el('p', { class: 't-soft', text: `${w.email} · Pedido el ${hora(w.at)} · Compra ${w.orderId} del ${hora(w.paidAt)}` }),
+          el('p', { class: w.inTime ? 't-soft' : 't-error', text: `${w.inTime ? 'Dentro' : 'Fuera'} del plazo de 14 días (terminaba el ${fecha(w.until)}).` }),
+          !w.matches && el('p', { class: 't-error', text: 'El correo no coincide con el de la compra. Confírmalo con el comprador antes de devolver nada.' }),
+          el('ul', { class: 't-moves' }, w.vouchers.map(v => el('li', {}, el('span', { text: `${v.name} · ${v.code}` }), el('span', { class: 't-soft', text: `${NAMES[v.status]} · quedan ${euros(v.remainingCents)} de ${euros(v.valueCents)} · caduca el ${fecha(v.expiresOn)}` })))),
+          pending && used && el('p', { class: 't-error', text: 'Hay algún bono ya usado, entero o en parte. Revisa cuánto corresponde devolver.' }),
+          pending && el('details', {}, el('summary', { text: 'Condiciones que aceptó el cliente' }), w.vouchers.map(v => el('p', { class: 't-soft', style: 'white-space:pre-line', text: v.conditions || 'Sin condiciones guardadas.' }))),
+          el('p', { class: 't-soft' }, RECEIPT[w.receipt] || 'Acuse sin enviar', ' ', w.receipt !== 'ENVIADO' && state.data.emailReady && again),
+          pending ? el('div', { class: 't-row' }, el('strong', { text: `Si procede, devolver ${euros(amount)} como máximo el ${fecha(w.refundBy)}` }),
+            act('Ya he devuelto el dinero', 't-ok', () => window.confirm(`¿Ya has devuelto ${euros(amount)} en el portal del banco?\n\nEsto anula los bonos. No devuelve el dinero.`) && {}, { accept: true }),
+            act('No procede', 't-danger', () => { const reason = window.prompt('Motivo por el que no procede. Tendrás que explicárselo tú al cliente:'); return reason === null ? null : { reason }; }, { accept: false }))
+            : el('p', { class: 't-soft', text: `${w.resolvedBy} · ${hora(w.resolvedAt)}${w.reason ? ' · ' + w.reason : ''}` }));
+      }) : [el('p', { class: 't-soft', text: 'Nadie ha pedido desistir de una compra.' })]));
+    };
+    view.replaceChildren(el('h2', { text: 'Desistimientos' }), el('p', { class: 't-soft', text: 'Clientes que han pedido cancelar su compra desde la web. Mientras está pendiente, el bono queda bloqueado si la solicitud llegó desde el correo de la compra.' }), err, out);
+    load().catch(e => { out.replaceChildren(); err.textContent = e.message; });
+  }
+
   // ───────────── Personal ─────────────
   const ROLES = { recepcion: 'Recepción: solo canjear bonos', gestion: 'Gestión: acceso completo' };
   const passwordMail = email => firebase.auth().sendPasswordResetEmail(email);
@@ -366,11 +398,11 @@ window.TIENDA_FIREBASE = { apiKey: "AIzaSyCqJsgkASst482SmtLV8x70qajtsay6PGY", au
   }
 
   // ───────────── General ─────────────
-  const TABS = [['canjear', 'Canjear', viewRedeem], ['bonos', 'Bonos en venta', viewProducts], ['ventas', 'Ventas', viewSales], ['personal', 'Personal', viewStaff], ['ajustes', 'Ajustes', viewSettings]];
+  const TABS = [['canjear', 'Canjear', viewRedeem], ['bonos', 'Bonos en venta', viewProducts], ['ventas', 'Ventas', viewSales], ['desistir', 'Desistimientos', viewWithdrawals], ['personal', 'Personal', viewStaff], ['ajustes', 'Ajustes', viewSettings]];
   function show(tab) {
     stopCamera(); state.tab = tab;
     const allowed = TABS.filter(([k]) => k === 'canjear' || state.data.me.canManage);
-    $('tabs').replaceChildren(...allowed.map(([k, label]) => el('button', { type: 'button', 'aria-pressed': String(k === tab), text: label, onclick: () => { notice(''); show(k); } })));
+    $('tabs').replaceChildren(...allowed.map(([k, label]) => el('button', { type: 'button', 'aria-pressed': String(k === tab), text: k === 'desistir' && state.data.withdrawals ? `${label} (${state.data.withdrawals})` : label, onclick: () => { notice(''); show(k); } })));
     allowed.find(([k]) => k === tab)[2]($('view'));
   }
   async function reload() {
